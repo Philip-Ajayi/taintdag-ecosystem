@@ -1,0 +1,47 @@
+name: TaintDAG Ecosystem CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  gno-realms-and-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Install Gno CLI
+        run: go install github.com/gnolang/gno/cmd/gno@latest
+      - name: Run all /p/ and /r/ Gno tests
+        run: gno test -v ./gno/p/... ./gno/r/...
+
+  host-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Test and build taintctl
+        run: |
+          cd cli
+          go test -v ./...
+          go build -o ../bin/taintctl ./cmd/taintctl
+
+  web-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install, typecheck, test, and build Next.js app
+        run: |
+          cd web
+          npm install --no-audit --no-fund
+          npx tsc --noEmit
+          npm test -- --run
+          npm run build

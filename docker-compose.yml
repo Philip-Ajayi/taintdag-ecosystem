@@ -1,0 +1,8 @@
+services:
+  taintdag-web:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_ONYX_RPC_URL=https://rpc.onyx.testnets.gno.land:443
+      - NEXT_PUBLIC_GNO_NAMESPACE=g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5
