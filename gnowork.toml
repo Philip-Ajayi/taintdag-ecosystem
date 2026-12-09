@@ -1,0 +1,3 @@
+# Workspace root for local gnodev and gno test resolution across all /p/ and /r/ packages.
+# Default deployer address matches gnodev's pre-funded test1 account; run scripts/set-namespace.sh
+# to rewrite paths to your own g1 address or registered namereg before onyx-1 deployment.

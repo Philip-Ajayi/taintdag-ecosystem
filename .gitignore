@@ -1,0 +1,16 @@
+# Build & toolchain artifacts
+bin/
+dist/
+cli/taintctl
+web/.next/
+web/out/
+web/node_modules/
+*.log
+.DS_Store
+
+# Local secrets & encrypted keybases
+.env
+.env.local
+*.key
+*.pem
+gno-keybase/
