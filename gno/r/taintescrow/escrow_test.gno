@@ -39,9 +39,9 @@ func setupDagWithNodes(cur realm) {
 	}
 
 	if taintdag.GetNodeStatus("ESC_SLAB") == "" {
-		taintdag.RegisterNode(cross(cur), "ESC_SLAB", "Foundation Slab", taintmath.DisciplineStructural, "G-SLAB", leadPE, subAddr, digestHex, "", []int64{350, 1200, 200, 40})
-		taintdag.RegisterNode(cross(cur), "ESC_BEAM", "Transfer Girder", taintmath.DisciplineStructural, "G-BEAM", leadPE, subAddr, digestHex, "", []int64{350, 1200, 200, 40})
-		taintdag.AddDependency(cross(cur), "ESC_BEAM", "ESC_SLAB", taintmath.DisciplineStructural, "", []int64{250, 300, 35, 15000})
+		taintdag.RegisterNode(cross(cur), "ESC_SLAB", "Foundation Slab", taintmath.DisciplineStructural, "G-SLAB", leadPE, subAddr, digestHex, "", "350,1200,200,40")
+		taintdag.RegisterNode(cross(cur), "ESC_BEAM", "Transfer Girder", taintmath.DisciplineStructural, "G-BEAM", leadPE, subAddr, digestHex, "", "350,1200,200,40")
+		taintdag.AddDependency(cross(cur), "ESC_BEAM", "ESC_SLAB", taintmath.DisciplineStructural, "", "250,300,35,15000")
 	}
 }
 
@@ -76,7 +76,7 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 
 	// Fund second escrow, force CHANGE_ORDER_HOLD on beam, escalate dispute, and arbitrate 60/40 split.
 	testing.SetRealm(testing.NewUserRealm(leadPE))
-	taintdag.PublishUpstreamAddendum(cross(cur), "ESC_SLAB", strings.Repeat("e", 64), "", []int64{250, 1200, 200, 40})
+	taintdag.PublishUpstreamAddendum(cross(cur), "ESC_SLAB", strings.Repeat("e", 64), "", "250,1200,200,40")
 	taintdag.ApproveRootNode(cross(cur), "ESC_SLAB")
 
 	testing.SetRealm(testing.NewUserRealm(ownerAddr))

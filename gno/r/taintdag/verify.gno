@@ -49,14 +49,12 @@ func ApproveRootNode(cur realm, nodeID string) string {
 	return node.Status
 }
 
-// PublishUpstreamAddendum updates an engineered package in O(1) gas by incrementing SpecEpoch
-// instead of performing an O(V+E) cascade across downstream subscribers.
 func PublishUpstreamAddendum(
 	cur realm,
 	nodeID string,
 	newParamDigest string,
 	newVaultURI string,
-	newParams []int64,
+	newParamsCSV string,
 ) uint64 {
 	assertCurrent(cur)
 	raw := nodes.Get(nodeID)
@@ -73,11 +71,12 @@ func PublishUpstreamAddendum(
 	if len(newVaultURI) > 256 {
 		panic("taintdag: vault URI exceeds 256 bytes")
 	}
+	newParams := parseParamsOrPanic(newParamsCSV)
 	validateSupplyVector(node.Discipline, newParams)
 
 	node.ParamDigest = strings.ToLower(newParamDigest)
 	node.SealedVaultURI = newVaultURI
-	node.Params = cloneInt64Slice(newParams)
+	node.Params = newParams
 	node.SpecEpoch++
 	node.LastHeight = currentHeight()
 	if node.Status == StatusApproved {
@@ -94,8 +93,7 @@ func PublishUpstreamAddendum(
 	return node.SpecEpoch
 }
 
-// UpdateEdgeDemand lets a node's LeadPE revise a direct parent's edge demand vector and bumps SpecEpoch.
-func UpdateEdgeDemand(cur realm, nodeID, parentID string, newDemand []int64, newDigest string) uint64 {
+func UpdateEdgeDemand(cur realm, nodeID, parentID, newDemandCSV, newDigest string) uint64 {
 	assertCurrent(cur)
 	raw := nodes.Get(nodeID)
 	if raw == nil {
@@ -120,8 +118,9 @@ func UpdateEdgeDemand(cur realm, nodeID, parentID string, newDemand []int64, new
 		panic("taintdag: edge not found on node")
 	}
 
+	newDemand := parseParamsOrPanic(newDemandCSV)
 	validateDemandVector(node.Parents[foundIdx].EdgeDiscipline, newDemand)
-	node.Parents[foundIdx].DemandParams = cloneInt64Slice(newDemand)
+	node.Parents[foundIdx].DemandParams = newDemand
 	node.ParamDigest = strings.ToLower(newDigest)
 	node.SpecEpoch++
 	node.LastHeight = currentHeight()
@@ -133,6 +132,7 @@ func UpdateEdgeDemand(cur realm, nodeID, parentID string, newDemand []int64, new
 	recordHistory(nodeID, node.SpecEpoch, "EDGE_DEMAND_REVISED", "Updated demand parameters against "+parentID)
 	return node.SpecEpoch
 }
+
 
 // SubmitEdgeAttestation records an authoritative interrealm certification from a registered adapter realm.
 // Decoupling adapter attestation from VerifyAndAdvance allows a single node to require distinct adapters

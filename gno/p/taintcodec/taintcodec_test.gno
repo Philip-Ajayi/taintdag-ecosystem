@@ -13,14 +13,31 @@ func TestParamDigestDeterminismAndPrefixSafety(t *testing.T) {
 	uassert.Equal(t, d1, d2)
 	uassert.True(t, VerifyParamDigest(d1, "STRUCTURAL", "2O2Fr$t4X799", []int64{320, 1200, 200, 40}, "saltA"))
 
-	// Boundary shift across string fields must never collide because fields are length-prefixed.
 	dShift := ComputeParamDigest("STRUCTURA", "L2O2Fr$t4X799", []int64{320, 1200, 200, 40}, "saltA")
 	uassert.False(t, VerifyParamDigest(dShift, "STRUCTURAL", "2O2Fr$t4X799", []int64{320, 1200, 200, 40}, "saltA"))
 
-	// Negative parameter encoding must not match unsigned misinterpretation.
 	dNeg := ComputeParamDigest("STRUCTURAL", "2O2Fr$t4X799", []int64{-1, 1200, 200, 40}, "saltA")
 	uassert.False(t, d1 == dNeg)
 	uassert.False(t, VerifyParamDigest("invalid", "STRUCTURAL", "2O2Fr$t4X799", []int64{320, 1200, 200, 40}, "saltA"))
+}
+
+func TestParseAndFormatInt64CSV(t *testing.T) {
+	parsed, ok := ParseInt64CSV("350, 1200, 200, 40")
+	uassert.True(t, ok)
+	uassert.Equal(t, 4, len(parsed))
+	uassert.Equal(t, int64(350), parsed[0])
+	uassert.Equal(t, int64(40), parsed[3])
+	uassert.Equal(t, "350,1200,200,40", FormatInt64CSV(parsed))
+
+	empty, okEmpty := ParseInt64CSV("")
+	uassert.True(t, okEmpty)
+	uassert.Equal(t, 0, len(empty))
+
+	_, badTrailing := ParseInt64CSV("10,20,")
+	uassert.False(t, badTrailing)
+
+	_, badAlpha := ParseInt64CSV("10,bad,30")
+	uassert.False(t, badAlpha)
 }
 
 func TestPadUint64LexOrder(t *testing.T) {

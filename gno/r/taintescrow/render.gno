@@ -9,6 +9,32 @@ import (
 	"gno.land/p/nt/mux/v0"
 )
 
+func jsonEscape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch c {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if c < 0x20 {
+				b.WriteByte(' ')
+			} else {
+				b.WriteByte(c)
+			}
+		}
+	}
+	return b.String()
+}
+
 func Render(path string) string {
 	router := mux.NewRouter()
 	router.NotFoundHandler = func(res *mux.ResponseWriter, req *mux.Request) {
@@ -91,7 +117,7 @@ func GetEscrowsJSON(page, limit int) string {
 		b.WriteString(`{"escrowId":`)
 		b.WriteString(strconv.FormatUint(e.EscrowID, 10))
 		b.WriteString(`,"nodeId":"`)
-		b.WriteString(e.NodeID)
+		b.WriteString(jsonEscape(e.NodeID))
 		b.WriteString(`","depositor":"`)
 		b.WriteString(e.Depositor.String())
 		b.WriteString(`","recipient":"`)
@@ -105,9 +131,9 @@ func GetEscrowsJSON(page, limit int) string {
 		b.WriteString(`,"status":"`)
 		b.WriteString(e.Status)
 		b.WriteString(`","disputeNote":"`)
-		b.WriteString(strings.ReplaceAll(e.DisputeNote, `"`, `\"`))
+		b.WriteString(jsonEscape(e.DisputeNote))
 		b.WriteString(`","settledReason":"`)
-		b.WriteString(strings.ReplaceAll(e.SettledReason, `"`, `\"`))
+		b.WriteString(jsonEscape(e.SettledReason))
 		b.WriteString(`"}`)
 		return false
 	})

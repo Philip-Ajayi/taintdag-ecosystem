@@ -22,13 +22,12 @@ func validateNodeID(id string) {
 	}
 }
 
-func cloneInt64Slice(in []int64) []int64 {
-	if len(in) == 0 {
-		return nil
+func parseParamsOrPanic(csv string) []int64 {
+	vals, ok := taintcodec.ParseInt64CSV(csv)
+	if !ok {
+		panic("taintdag: invalid comma-separated int64 parameter vector")
 	}
-	out := make([]int64, len(in))
-	copy(out, in)
-	return out
+	return vals
 }
 
 func validateSupplyVector(discipline string, params []int64) {
@@ -92,7 +91,7 @@ func validateDemandVector(edgeDiscipline string, demand []int64) {
 	}
 }
 
-// RegisterNode creates a new work package in the project DAG.
+// RegisterNode creates a new work package in the project DAG using MsgCall-compatible CSV parameters.
 func RegisterNode(
 	cur realm,
 	nodeID string,
@@ -103,7 +102,7 @@ func RegisterNode(
 	subcontractor address,
 	paramDigest string,
 	sealedVaultURI string,
-	params []int64,
+	paramsCSV string,
 ) uint64 {
 	requireCoordinator(cur)
 	validateNodeID(nodeID)
@@ -125,6 +124,7 @@ func RegisterNode(
 	if !taintmath.IsSupportedDiscipline(discipline) {
 		panic("taintdag: unsupported discipline")
 	}
+	params := parseParamsOrPanic(paramsCSV)
 	validateSupplyVector(discipline, params)
 
 	node := &WorkNode{
@@ -140,7 +140,7 @@ func RegisterNode(
 		LastHeight:     currentHeight(),
 		Status:         StatusDraft,
 		HoldReason:     "NONE",
-		Params:         cloneInt64Slice(params),
+		Params:         params,
 	}
 	nodes.Set(nodeID, node)
 	childrenIndex.Set(nodeID, []string{})
@@ -156,14 +156,14 @@ func RegisterNode(
 }
 
 // AddDependency links parentID -> childID while rejecting cycles, duplicate edges,
-// unauthorized adapters, and topology additions that would push any downstream node past cone limits.
+// unauthorized adapters, and topology additions that push any downstream node past cone limits.
 func AddDependency(
 	cur realm,
 	childID string,
 	parentID string,
 	edgeDiscipline string,
 	requiredAdapter string,
-	demandParams []int64,
+	demandParamsCSV string,
 ) {
 	requireCoordinator(cur)
 	if childID == parentID {
@@ -190,6 +190,7 @@ func AddDependency(
 	if edgeDiscipline != taintmath.DisciplineDigestOnly && parent.Discipline != edgeDiscipline {
 		panic("taintdag: edgeDiscipline must match parent node supply discipline unless DIGEST_ONLY")
 	}
+	demandParams := parseParamsOrPanic(demandParamsCSV)
 	validateDemandVector(edgeDiscipline, demandParams)
 
 	reqAdapter := strings.TrimSpace(requiredAdapter)
@@ -197,12 +198,10 @@ func AddDependency(
 		panic("taintdag: required adapter realm is not authorized")
 	}
 
-	// Cycle check: if childID is already an ancestor of parentID, adding parentID -> childID creates a cycle.
 	if reachesAncestor(parentID, childID) {
 		panic("taintdag: cycle detected in dependency graph")
 	}
 
-	// Enforce direct child fan-out cap.
 	var directChildren []string
 	if rawKids := childrenIndex.Get(parentID); rawKids != nil {
 		directChildren = rawKids.([]string)
@@ -211,8 +210,6 @@ func AddDependency(
 		panic("taintdag: parent exceeds MaxChildrenPerNode")
 	}
 
-	// Bidirectional cone validation: check child itself plus every existing descendant of child
-	// under the proposed edge so an upstream topology edit cannot silently brick downstream verification.
 	affected := collectDescendants(childID)
 	for i := 0; i < len(affected); i++ {
 		nodeCount, edgeCount := measureUpwardConeWithCandidate(affected[i], childID, parentID)
@@ -226,7 +223,7 @@ func AddDependency(
 		EdgeDiscipline:  edgeDiscipline,
 		PinnedEpoch:     parent.SpecEpoch,
 		RequiredAdapter: reqAdapter,
-		DemandParams:    cloneInt64Slice(demandParams),
+		DemandParams:    demandParams,
 	}
 	child.Parents = append(child.Parents, edge)
 	if child.Status == StatusApproved {
@@ -326,7 +323,8 @@ func measureUpwardConeWithCandidate(startID, candChild, candParent string) (int,
 
 		if currID == candChild {
 			edgeCount++
-			if !visited[candParent] {				visited[candParent] = true
+			if !visited[candParent] {
+				visited[candParent] = true
 				queue = append(queue, candParent)
 			}
 		}

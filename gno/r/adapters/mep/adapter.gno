@@ -1,14 +1,15 @@
 package mep
 
 import (
+	"gno.land/p/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/taintdag/taintcodec/v0"
 	"gno.land/p/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/taintdag/taintmath/v0"
 	"gno.land/p/nt/avl/v0"
 	"gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/taintdag/taintdag/v0"
 )
 
 var (
-	admin            address
-	mepCertifiers    avl.Tree
+	admin         address
+	mepCertifiers avl.Tree
 )
 
 func init(cur realm) {
@@ -30,15 +31,14 @@ func SetCertifier(cur realm, eng address, active bool) {
 	}
 }
 
-// CertifyHydronicEdge evaluates MEP flow/head/thermal limits and records a taintdag attestation.
 func CertifyHydronicEdge(
 	cur realm,
 	nodeID string,
 	parentID string,
 	parentEpoch uint64,
 	childDigest string,
-	parentVec []int64,
-	childVec []int64,
+	parentVecCSV string,
+	childVecCSV string,
 	priorFlowLPM int64,
 	priorThermalKW int64,
 	stampNote string,
@@ -52,10 +52,17 @@ func CertifyHydronicEdge(
 		panic("mep_adapter: caller is not an authorized MEP certifier")
 	}
 
+	parentVec, okP := taintcodec.ParseInt64CSV(parentVecCSV)
+	childVec, okC := taintcodec.ParseInt64CSV(childVecCSV)
+	if !okP || !okC {
+		panic("mep_adapter: malformed csv parameter vector")
+	}
+
 	res := taintmath.EvaluateEdge(taintmath.DisciplineMEP, parentVec, childVec, priorFlowLPM, priorThermalKW)
 	if !res.Pass {
 		panic("mep_adapter: hydronic check failed: " + res.Code)
 	}
+
 	taintdag.SubmitEdgeAttestation(cross(cur), nodeID, parentID, parentEpoch, childDigest, stampNote)
 	return res
 }

@@ -165,9 +165,14 @@ func FlagHoldDispute(cur realm, escrowID uint64, reason string) {
 	}
 
 	caller := cur.Previous().Address()
+	_, leadPE, _, _, okNode := taintdag.GetNodeParties(esc.NodeID)
 	nodeStatus := taintdag.GetNodeStatus(esc.NodeID)
-	if caller != esc.Depositor && caller != esc.Recipient && nodeStatus != taintdag.StatusChangeOrderHold {
-		panic("taintescrow: unauthorized dispute escalation")
+	isParty := caller == esc.Depositor || caller == esc.Recipient || caller == esc.Arbiter || (okNode && caller == leadPE)
+	if !isParty {
+		panic("taintescrow: caller is not an authorized project party for dispute")
+	}
+	if caller != esc.Depositor && nodeStatus != taintdag.StatusChangeOrderHold {
+		panic("taintescrow: non-depositor may escalate only when node is in CHANGE_ORDER_HOLD")
 	}
 	if len(strings.TrimSpace(reason)) == 0 || len(reason) > 200 {
 		panic("taintescrow: reason must be 1..200 bytes")

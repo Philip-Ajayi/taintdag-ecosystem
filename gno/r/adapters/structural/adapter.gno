@@ -1,21 +1,21 @@
 package structural
 
 import (
+	"gno.land/p/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/taintdag/taintcodec/v0"
 	"gno.land/p/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/taintdag/taintmath/v0"
 	"gno.land/p/nt/avl/v0"
 	"gno.land/r/g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5/taintdag/taintdag/v0"
 )
 
 var (
-	admin           address
-	licensedEngineers avl.Tree // address string -> bool
+	admin             address
+	licensedEngineers avl.Tree
 )
 
 func init(cur realm) {
 	admin = cur.Previous().Address()
 	licensedEngineers.Set(admin.String(), true)
 }
-
 func SetLicensedEngineer(cur realm, pe address, active bool) {
 	if !cur.IsCurrent() || cur.Previous().Address() != admin {
 		panic("structural_adapter: admin required")
@@ -37,8 +37,8 @@ func CertifyEdge(
 	parentID string,
 	parentEpoch uint64,
 	childDigest string,
-	parentVec []int64,
-	childVec []int64,
+	parentVecCSV string,
+	childVecCSV string,
 	priorKN int64,
 	stampNote string,
 ) taintmath.EvalResult {
@@ -49,6 +49,12 @@ func CertifyEdge(
 	raw := licensedEngineers.Get(caller.String())
 	if raw == nil || !raw.(bool) {
 		panic("structural_adapter: caller is not a registered structural engineer")
+	}
+
+	parentVec, okP := taintcodec.ParseInt64CSV(parentVecCSV)
+	childVec, okC := taintcodec.ParseInt64CSV(childVecCSV)
+	if !okP || !okC {
+		panic("structural_adapter: malformed csv parameter vector")
 	}
 
 	res := taintmath.EvaluateEdge(taintmath.DisciplineStructural, parentVec, childVec, priorKN, 0)

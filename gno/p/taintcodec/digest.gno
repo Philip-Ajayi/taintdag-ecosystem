@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"io"
 	"strconv"
+	"strings"
 )
 
 // ComputeParamDigest produces a canonical SHA-256 commitment over a discipline tag, IFC GlobalId,
@@ -43,6 +44,46 @@ func VerifyParamDigest(expectedHex, discipline, ifcGUID string, params []int64, 
 		diff |= actual[i] ^ expectedHex[i]
 	}
 	return diff == 0
+}
+
+// ParseInt64CSV decodes comma-separated fixed-point integers passed over Gno MsgCall string args.
+func ParseInt64CSV(raw string) ([]int64, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, true
+	}
+	parts := strings.Split(trimmed, ",")
+	if len(parts) > 32 {
+		return nil, false
+	}
+	out := make([]int64, len(parts))
+	for i := 0; i < len(parts); i++ {
+		token := strings.TrimSpace(parts[i])
+		if token == "" {
+			return nil, false
+		}
+		v, err := strconv.ParseInt(token, 10, 64)
+		if err != nil {
+			return nil, false
+		}
+		out[i] = v
+	}
+	return out, true
+}
+
+// FormatInt64CSV serializes a slice of int64 values into canonical comma-separated form.
+func FormatInt64CSV(vals []int64) string {
+	if len(vals) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i := 0; i < len(vals); i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatInt(vals[i], 10))
+	}
+	return b.String()
 }
 
 // PadUint64 formats an unsigned integer into a 20-digit zero-padded string for AVL key ordering.

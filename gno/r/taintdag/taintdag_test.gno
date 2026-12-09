@@ -40,17 +40,17 @@ func TestEndToEndMultiTradeLazyInvalidationAndVerification(cur realm, t *testing
 	resetRealmState(coordAddr)
 	testing.SetRealm(testing.NewUserRealm(coordAddr))
 
-	slabSupply := []int64{350, 1200, 200, 40} // 350mm, 1200kN shear, 200kN dead, 40MPa
-	swgSupply := []int64{800, 65, 480, 300}   // 800A, 65kAIC, 480V, 3% max drop
-	chillerSupply := []int64{1000, 45000, 500}
+	slabSupply := "350,1200,200,40" // 350mm, 1200kN shear, 200kN dead, 40MPa
+	swgSupply := "800,65,480,300"   // 800A, 65kAIC, 480V, 3% max drop
+	chillerSupply := "1000,45000,500"
 
 	RegisterNode(cross(cur), "ROOT_SLAB", "Roof Transfer Slab", taintmath.DisciplineStructural, "IFC-SLAB-01", structPE, steelSub, sampleDig, "", slabSupply)
 	RegisterNode(cross(cur), "MAIN_SWG", "Main 480V Switchgear", taintmath.DisciplineElectrical, "IFC-SWG-01", mepPE, hvacSub, sampleDig, "", swgSupply)
 	RegisterNode(cross(cur), "ROOF_CHILLER", "Penthouse Chiller #1", taintmath.DisciplineMEP, "IFC-CH-01", mepPE, hvacSub, sampleDigB, "ipfs://sealed-chiller", chillerSupply)
 
 	// Chiller bears structurally on ROOT_SLAB and draws electrical feed from MAIN_SWG.
-	AddDependency(cross(cur), "ROOF_CHILLER", "ROOT_SLAB", taintmath.DisciplineStructural, "", []int64{240, 300, 35, 15000})
-	AddDependency(cross(cur), "ROOF_CHILLER", "MAIN_SWG", taintmath.DisciplineElectrical, "", []int64{300, 40, 480, 200})
+	AddDependency(cross(cur), "ROOF_CHILLER", "ROOT_SLAB", taintmath.DisciplineStructural, "", "240,300,35,15000")
+	AddDependency(cross(cur), "ROOF_CHILLER", "MAIN_SWG", taintmath.DisciplineElectrical, "", "300,40,480,200")
 
 	// Approve both root nodes as their LeadPEs.
 	testing.SetRealm(testing.NewUserRealm(structPE))
@@ -74,7 +74,7 @@ func TestEndToEndMultiTradeLazyInvalidationAndVerification(cur realm, t *testing
 
 	// Upstream O(1) addendum reduces slab thickness from 350mm to 280mm (violates MinSlabMM = 300).
 	testing.SetRealm(testing.NewUserRealm(structPE))
-	newEpoch := PublishUpstreamAddendum(cross(cur), "ROOT_SLAB", sampleDigC, "", []int64{280, 1200, 200, 40})
+	newEpoch := PublishUpstreamAddendum(cross(cur), "ROOT_SLAB", sampleDigC, "", "280,1200,200,40")
 	uassert.Equal(t, uint64(2), newEpoch)
 	uassert.Equal(t, StatusApproved, ApproveRootNode(cross(cur), "ROOT_SLAB"))
 
@@ -99,9 +99,9 @@ func TestScavengeIndexedGraceAndRenderPagination(cur realm, t *testing.T) {
 	resetRealmState(coordAddr)
 	testing.SetRealm(testing.NewUserRealm(coordAddr))
 
-	RegisterNode(cross(cur), "N1", "Foundation", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", []int64{400, 1500, 200, 40})
+	RegisterNode(cross(cur), "N1", "Foundation", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", "400,1500,200,40")
 	testing.SetRealm(testing.NewUserRealm(structPE))
-	PublishUpstreamAddendum(cross(cur), "N1", sampleDigB, "", []int64{420, 1500, 200, 40})
+	PublishUpstreamAddendum(cross(cur), "N1", sampleDigB, "", "420,1500,200,40")
 
 	// Mark seq 1 resolved while leaving seq 2 unresolved; indexed scavenge skips unresolved seq 2 cleanly.
 	MarkHistoryResolved(cross(cur), 1)

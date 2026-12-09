@@ -13,9 +13,9 @@ func TestAdversarialAuthBypassBlocked(cur realm, t *testing.T) {
 	resetRealmState(coordAddr)
 	testing.SetRealm(testing.NewUserRealm(coordAddr))
 
-	RegisterNode(cross(cur), "SLAB", "Slab", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", []int64{350, 1200, 200, 40})
-	RegisterNode(cross(cur), "BEAM", "Beam", taintmath.DisciplineStructural, "G2", structPE, steelSub, sampleDig, "", []int64{350, 1200, 200, 40})
-	AddDependency(cross(cur), "BEAM", "SLAB", taintmath.DisciplineStructural, "", []int64{200, 300, 35, 15000})
+	RegisterNode(cross(cur), "SLAB", "Slab", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", "350,1200,200,40")
+	RegisterNode(cross(cur), "BEAM", "Beam", taintmath.DisciplineStructural, "G2", structPE, steelSub, sampleDig, "", "350,1200,200,40")
+	AddDependency(cross(cur), "BEAM", "SLAB", taintmath.DisciplineStructural, "", "200,300,35,15000")
 
 	testing.SetRealm(testing.NewUserRealm(structPE))
 	ApproveRootNode(cross(cur), "SLAB")
@@ -44,19 +44,19 @@ func TestAtomicRollbackPreventsPartialPinnedEpochMutation(cur realm, t *testing.
 	resetRealmState(coordAddr)
 	testing.SetRealm(testing.NewUserRealm(coordAddr))
 
-	RegisterNode(cross(cur), "P1", "Parent 1", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", []int64{350, 1200, 200, 40})
-	RegisterNode(cross(cur), "P2", "Parent 2", taintmath.DisciplineStructural, "G2", structPE, steelSub, sampleDig, "", []int64{250, 1200, 200, 40})
-	RegisterNode(cross(cur), "CHILD", "Transfer Beam", taintmath.DisciplineStructural, "G3", structPE, steelSub, sampleDig, "", []int64{350, 1200, 200, 40})
+	RegisterNode(cross(cur), "P1", "Parent 1", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", "350,1200,200,40")
+	RegisterNode(cross(cur), "P2", "Parent 2", taintmath.DisciplineStructural, "G2", structPE, steelSub, sampleDig, "", "250,1200,200,40")
+	RegisterNode(cross(cur), "CHILD", "Transfer Beam", taintmath.DisciplineStructural, "G3", structPE, steelSub, sampleDig, "", "350,1200,200,40")
 
-	AddDependency(cross(cur), "CHILD", "P1", taintmath.DisciplineStructural, "", []int64{100, 300, 35, 15000})
-	AddDependency(cross(cur), "CHILD", "P2", taintmath.DisciplineStructural, "", []int64{100, 300, 35, 15000}) // P2 slab is 250 < 300 -> fails!
+	AddDependency(cross(cur), "CHILD", "P1", taintmath.DisciplineStructural, "", "100,300,35,15000")
+	AddDependency(cross(cur), "CHILD", "P2", taintmath.DisciplineStructural, "", "100,300,35,15000") // P2 slab is 250 < 300 -> fails!
 
 	testing.SetRealm(testing.NewUserRealm(structPE))
 	ApproveRootNode(cross(cur), "P1")
 	ApproveRootNode(cross(cur), "P2")
 
 	// Advance P1 to epoch 2.
-	PublishUpstreamAddendum(cross(cur), "P1", sampleDigB, "", []int64{360, 1200, 200, 40})
+	PublishUpstreamAddendum(cross(cur), "P1", sampleDigB, "", "360,1200,200,40")
 	ApproveRootNode(cross(cur), "P1")
 
 	// LeadPE calls VerifyAndAdvance with ackNewEpochs=true: edge 0 (P1) passes, edge 1 (P2) fails physically.
@@ -73,16 +73,16 @@ func TestCycleAndCumulativeOverloadProtection(cur realm, t *testing.T) {
 	resetRealmState(coordAddr)
 	testing.SetRealm(testing.NewUserRealm(coordAddr))
 
-	RegisterNode(cross(cur), "A", "Slab A", taintmath.DisciplineStructural, "GA", structPE, steelSub, sampleDig, "", []int64{350, 1000, 200, 40})
-	RegisterNode(cross(cur), "B", "Beam B", taintmath.DisciplineStructural, "GB", structPE, steelSub, sampleDig, "", []int64{350, 1000, 200, 40})
-	RegisterNode(cross(cur), "C", "Beam C", taintmath.DisciplineStructural, "GC", structPE, steelSub, sampleDig, "", []int64{350, 1000, 200, 40})
+	RegisterNode(cross(cur), "A", "Slab A", taintmath.DisciplineStructural, "GA", structPE, steelSub, sampleDig, "", "350,1000,200,40")
+	RegisterNode(cross(cur), "B", "Beam B", taintmath.DisciplineStructural, "GB", structPE, steelSub, sampleDig, "", "350,1000,200,40")
+	RegisterNode(cross(cur), "C", "Beam C", taintmath.DisciplineStructural, "GC", structPE, steelSub, sampleDig, "", "350,1000,200,40")
 
-	AddDependency(cross(cur), "B", "A", taintmath.DisciplineStructural, "", []int64{300, 300, 35, 15000}) // 450kN factored
-	AddDependency(cross(cur), "C", "A", taintmath.DisciplineStructural, "", []int64{300, 300, 35, 15000}) // +450kN + 200 dead = 1100 > 1000!
+	AddDependency(cross(cur), "B", "A", taintmath.DisciplineStructural, "", "300,300,35,15000") // 450kN factored
+	AddDependency(cross(cur), "C", "A", taintmath.DisciplineStructural, "", "300,300,35,15000") // +450kN + 200 dead = 1100 > 1000!
 
 	// Reverse edge A -> B would form a cycle and must abort.
 	uassert.AbortsContains(t, cur, "cycle detected", func() {
-		AddDependency(cross(cur), "A", "B", taintmath.DisciplineStructural, "", []int64{100, 300, 35, 15000})
+		AddDependency(cross(cur), "A", "B", taintmath.DisciplineStructural, "", "100,300,35,15000")
 	})
 
 	testing.SetRealm(testing.NewUserRealm(structPE))
@@ -104,12 +104,12 @@ func TestMultiAdapterAttestationWithoutDeadlock(cur realm, t *testing.T) {
 	SetAdapterAuthorized(cross(cur), sAdapter, true)
 	SetAdapterAuthorized(cross(cur), mAdapter, true)
 
-	RegisterNode(cross(cur), "SLAB", "Slab", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", []int64{400, 1500, 200, 40})
-	RegisterNode(cross(cur), "HDR", "Chilled Water Header", taintmath.DisciplineMEP, "G2", mepPE, hvacSub, sampleDig, "", []int64{900, 40000, 500})
-	RegisterNode(cross(cur), "AHU", "Air Handler #4", taintmath.DisciplineMEP, "G3", mepPE, hvacSub, sampleDigB, "", []int64{300, 25000, 150})
+	RegisterNode(cross(cur), "SLAB", "Slab", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", "400,1500,200,40")
+	RegisterNode(cross(cur), "HDR", "Chilled Water Header", taintmath.DisciplineMEP, "G2", mepPE, hvacSub, sampleDig, "", "900,40000,500")
+	RegisterNode(cross(cur), "AHU", "Air Handler #4", taintmath.DisciplineMEP, "G3", mepPE, hvacSub, sampleDigB, "", "300,25000,150")
 
-	AddDependency(cross(cur), "AHU", "SLAB", taintmath.DisciplineStructural, sAdapter, []int64{120, 300, 35, 15000})
-	AddDependency(cross(cur), "AHU", "HDR", taintmath.DisciplineMEP, mAdapter, []int64{250, 20000, 120})
+	AddDependency(cross(cur), "AHU", "SLAB", taintmath.DisciplineStructural, sAdapter, "120,300,35,15000")
+	AddDependency(cross(cur), "AHU", "HDR", taintmath.DisciplineMEP, mAdapter, "250,20000,120")
 
 	testing.SetRealm(testing.NewUserRealm(structPE))
 	ApproveRootNode(cross(cur), "SLAB")
