@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploys the full TaintDAG package & realm dependency DAG onto Gno.land Testnet (onyx-1).
-# Prerequisites:
-#   1. Run ./scripts/set-namespace.sh <your-g1-address> (or registered namereg)
-#   2. Fund your key via https://faucet.gno.land
-#   3. Export GNO_KEY_NAME=<your-key-name> and GNO_NAMESPACE=<your-g1-address>
 RPC_URL="${GNO_RPC_URL:-https://rpc.onyx.testnets.gno.land:443}"
 CHAIN_ID="${GNO_CHAIN_ID:-onyx-1}"
 KEY_NAME="${GNO_KEY_NAME:?Set GNO_KEY_NAME to your gnokey key name}"
@@ -23,6 +18,7 @@ add_pkg() {
     -pkgdir "${pkg_dir}" \
     -gas-fee 1000000ugnot \
     -gas-wanted 12000000 \
+    -max-deposit 10000000ugnot \
     -chainid "${CHAIN_ID}" \
     -remote "${RPC_URL}" \
     -broadcast \

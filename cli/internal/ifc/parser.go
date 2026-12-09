@@ -1,279 +1,315 @@
 package ifc
 
 import (
-	"bufio"
 	"fmt"
-	"io"
+	"math"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 )
 
+var (
+	stepEntityRe = regexp.MustCompile(`^#(\d+)\s*=\s*([A-Z0-9_]+)\s*\((.*)\)\s*;$`)
+	refIDRe      = regexp.MustCompile(`#(\d+)`)
+	numValRe     = regexp.MustCompile(`[-+]?\d+(?:\.\d+)?`)
+)
+
 type stepEntity struct {
 	ID   string
 	Type string
-	Args []string
+	Args string
 }
 
-// ParseSTEP parses an ISO 16739-1 (.ifc) STEP Physical File (ISO-10303-21) and extracts
-// structural, MEP, and electrical elements together with property sets and aggregation links.
-func ParseSTEP(r io.Reader, salt string) ([]ExtractedNode, error) {
-	entities, err := readSTEPEntities(r)
-	if err != nil {
-		return nil, err
+func ParseSTEP(content string, salt string) ([]ExtractedElement, error) {
+	collapsed := collapseSTEPLines(content)
+	entities := make(map[string]stepEntity)
+	var entityOrder []string
+
+	for _, line := range collapsed {
+		m := stepEntityRe.FindStringSubmatch(line)
+		if len(m) != 4 {
+			continue
+		}
+		id := "#" + m[1]
+		entities[id] = stepEntity{
+			ID:   id,
+			Type: strings.ToUpper(m[2]),
+			Args: m[3],
+		}
+		entityOrder = append(entityOrder, id)
 	}
+
 	if len(entities) == 0 {
-		return nil, fmt.Errorf("no STEP entities found in IFC stream")
+		return nil, fmt.Errorf("no valid STEP entities found in IFC input")
 	}
 
-	// 1. Collect IFCPROPERTYSINGLEVALUE values: entityID -> (propName, rawValue)
-	singleProps := make(map[string][2]string)
-	for id, ent := range entities {
-		if ent.Type == "IFCPROPERTYSINGLEVALUE" && len(ent.Args) >= 3 {
-			name := unquoteSTEP(ent.Args[0])
-			val := ent.Args[2]
-			singleProps[id] = [2]string{name, val}
-		}
-	}
-
-	// 2. Collect IFCPROPERTYSET: psetID -> map[propName]rawValue
-	propSets := make(map[string]map[string]string)
-	for id, ent := range entities {
-		if ent.Type == "IFCPROPERTYSET" && len(ent.Args) >= 5 {
-			m := make(map[string]string)
-			for _, ref := range parseSTEPList(ent.Args[4]) {
-				if kv, ok := singleProps[ref]; ok {
-					m[kv[0]] = kv[1]
-				}
-			}
-			propSets[id] = m
-		}
-	}
-
-	// 3. Attach property sets to target elements via IFCRELDEFINESBYPROPERTIES
-	elemProps := make(map[string]map[string]string)
-	for _, ent := range entities {
-		if ent.Type == "IFCRELDEFINESBYPROPERTIES" && len(ent.Args) >= 6 {
-			relTargets := parseSTEPList(ent.Args[4])
-			psetRef := strings.TrimSpace(ent.Args[5])
-			pset, ok := propSets[psetRef]
-			if !ok {
-				continue
-			}
-			for _, tgtID := range relTargets {
-				if elemProps[tgtID] == nil {
-					elemProps[tgtID] = make(map[string]string)
-				}
-				for k, v := range pset {
-					elemProps[tgtID][k] = v
-				}
-			}
-		}
-	}
-
-	// 4. Collect parent -> child dependency links from IFCRELAGGREGATES / IFCRELCONNECTSELEMENTS
-	childParents := make(map[string][]string)
-	for _, ent := range entities {
-		if ent.Type == "IFCRELAGGREGATES" && len(ent.Args) >= 6 {
-			parentRef := strings.TrimSpace(ent.Args[4])
-			for _, childRef := range parseSTEPList(ent.Args[5]) {
-				childParents[childRef] = append(childParents[childRef], parentRef)
-			}
-		}
-		if ent.Type == "IFCRELCONNECTSELEMENTS" && len(ent.Args) >= 7 {
-			relating := strings.TrimSpace(ent.Args[5])
-			related := strings.TrimSpace(ent.Args[6])
-			if relating != "" && related != "" {
-				childParents[related] = append(childParents[related], relating)
-			}
-		}
-	}
-
-	// 5. Build deterministic sorted node list for supported construction entities.
-	entityIDs := make([]string, 0, len(entities))
-	for id := range entities {
-		entityIDs = append(entityIDs, id)
-	}
-	sort.Slice(entityIDs, func(i, j int) bool {
-		ni, errI := strconv.Atoi(strings.TrimPrefix(entityIDs[i], "#"))
-		nj, errJ := strconv.Atoi(strings.TrimPrefix(entityIDs[j], "#"))
-		if errI == nil && errJ == nil {
-			return ni < nj
-		}
-		return entityIDs[i] < entityIDs[j]
+	propVals := make(map[string]struct {
+		Name string
+		Val  float64
 	})
+	for _, id := range entityOrder {
+		ent := entities[id]
+		if ent.Type != "IFCPROPERTYSINGLEVALUE" {
+			continue
+		}
+		fields := splitSTEPArgs(ent.Args)
+		if len(fields) < 3 {
+			continue
+		}
+		propName := strings.ToLower(unquoteSTEP(fields[0]))
+		numStr := numValRe.FindString(fields[2])
+		if numStr == "" {
+			continue
+		}
+		num, err := strconv.ParseFloat(numStr, 64)
+		if err != nil {
+			continue
+		}
+		propVals[id] = struct {
+			Name string
+			Val  float64
+		}{Name: propName, Val: num}
+	}
+
+	psetProps := make(map[string]map[string]float64)
+	for _, id := range entityOrder {
+		ent := entities[id]
+		if ent.Type != "IFCPROPERTYSET" {
+			continue
+		}
+		fields := splitSTEPArgs(ent.Args)
+		if len(fields) < 5 {
+			continue
+		}
+		props := make(map[string]float64)
+		for _, ref := range refIDRe.FindAllString(fields[4], -1) {
+			if pv, ok := propVals[ref]; ok {
+				props[pv.Name] = pv.Val
+			}
+		}
+		psetProps[id] = props
+	}
+
+	elemProps := make(map[string]map[string]float64)
+	for _, id := range entityOrder {
+		ent := entities[id]
+		if ent.Type != "IFCRELDEFINESBYPROPERTIES" {
+			continue
+		}
+		fields := splitSTEPArgs(ent.Args)
+		if len(fields) < 6 {
+			continue
+		}
+		pSetRef := strings.TrimSpace(fields[5])
+		props, ok := psetProps[pSetRef]
+		if !ok {
+			continue
+		}
+		for _, targetRef := range refIDRe.FindAllString(fields[4], -1) {
+			if elemProps[targetRef] == nil {
+				elemProps[targetRef] = make(map[string]float64)
+			}
+			for k, v := range props {
+				elemProps[targetRef][k] = v
+			}
+		}
+	}
+
+	// Map child STEP ID -> parent STEP IDs via IFCRELAGGREGATES and IFCRELCONNECTSELEMENTS.
+	childToParentStep := make(map[string][]string)
+	for _, id := range entityOrder {
+		ent := entities[id]
+		if ent.Type == "IFCRELAGGREGATES" {
+			fields := splitSTEPArgs(ent.Args)
+			if len(fields) >= 6 {
+				parentRef := strings.TrimSpace(fields[4])
+				for _, childRef := range refIDRe.FindAllString(fields[5], -1) {
+					childToParentStep[childRef] = append(childToParentStep[childRef], parentRef)
+				}
+			}
+		}
+		if ent.Type == "IFCRELCONNECTSELEMENTS" {
+			fields := splitSTEPArgs(ent.Args)
+			if len(fields) >= 7 {
+				parentRef := strings.TrimSpace(fields[5])
+				childRef := strings.TrimSpace(fields[6])
+				if parentRef != "" && childRef != "" {
+					childToParentStep[childRef] = append(childToParentStep[childRef], parentRef)
+				}
+			}
+		}
+	}
 
 	stepToNodeID := make(map[string]string)
 	prelim := make([]struct {
 		stepID string
-		ent    stepEntity
-		node   ExtractedNode
+		el     ExtractedElement
 	}, 0)
 
-	for _, sid := range entityIDs {
-		ent := entities[sid]
-		disc, ok := classifyIFCEntity(ent.Type)
-		if !ok {
+	for _, id := range entityOrder {
+		ent := entities[id]
+		disc, supported := mapIFCTypeToDiscipline(ent.Type)
+		if !supported {
 			continue
 		}
-		guid := unquoteSTEP(argAt(ent.Args, 0))
-		name := unquoteSTEP(argAt(ent.Args, 2))
+		fields := splitSTEPArgs(ent.Args)
+		if len(fields) < 3 {
+			continue
+		}
+		guid := unquoteSTEP(fields[0])
+		name := unquoteSTEP(fields[2])
 		if name == "" {
-			name = ent.Type + "_" + strings.TrimPrefix(sid, "#")
+			name = ent.Type + "_" + strings.TrimPrefix(id, "#")
 		}
-		props := elemProps[sid]
-		if props == nil {
-			props = make(map[string]string)
-		}
-		nodeID := SanitizeNodeID(propOrDefault(props, "TaintNodeID", name))
-		stepToNodeID[sid] = nodeID
+		nodeID := sanitizeNodeID(name)
+		stepToNodeID[id] = nodeID
+		props := elemProps[id]
+		params := extractDisciplineParams(ent.Type, disc, props)
+		digest := ComputeParamDigest(disc, guid, params, salt)
 
-		supply := extractSupplyVector(disc, props)
-		digest := ComputeParamDigest(disc, guid, supply, salt)
 		prelim = append(prelim, struct {
 			stepID string
-			ent    stepEntity
-			node   ExtractedNode
+			el     ExtractedElement
 		}{
-			stepID: sid,
-			ent:    ent,
-			node: ExtractedNode{
-				ID:           nodeID,
-				Title:        name,
-				Discipline:   disc,
-				IfcGUID:      guid,
-				IfcType:      ent.Type,
-				SupplyParams: supply,
-				SupplyCSV:    FormatCSV(supply),
-				ParamDigest:  digest,
-				Salt:         salt,
+			stepID: id,
+			el: ExtractedElement{
+				NodeID:      nodeID,
+				Title:       name,
+				IfcGUID:     guid,
+				IfcType:     ent.Type,
+				Discipline:  disc,
+				Params:      params,
+				ParamsCSV:   FormatInt64CSV(params),
+				ParamDigest: digest,
 			},
 		})
 	}
 
-	byID := make(map[string]ExtractedNode, len(prelim))
-	for _, p := range prelim {
-		byID[p.stepID] = p.node
-	}
-
-	nodes := make([]ExtractedNode, 0, len(prelim))
+	var out []ExtractedElement
 	for _, item := range prelim {
-		props := elemProps[item.stepID]
-		if props == nil {
-			props = make(map[string]string)
-		}
-		for _, parentStepID := range childParents[item.stepID] {
-			pNode, ok := byID[parentStepID]
-			if !ok {
-				continue
+		seenParent := make(map[string]bool)
+		for _, pStep := range childToParentStep[item.stepID] {
+			pNodeID, ok := stepToNodeID[pStep]
+			if ok && !seenParent[pNodeID] {
+				seenParent[pNodeID] = true
+				item.el.ParentIDs = append(item.el.ParentIDs, pNodeID)
 			}
-			demand := extractDemandVector(pNode.Discipline, props)
-			item.node.Edges = append(item.node.Edges, ExtractedEdge{
-				ParentID:       pNode.ID,
-				EdgeDiscipline: pNode.Discipline,
-				DemandParams:   demand,
-				DemandCSV:      FormatCSV(demand),
-			})
 		}
-		nodes = append(nodes, item.node)
+		out = append(out, item.el)
 	}
 
-	if len(nodes) == 0 {
-		return nil, fmt.Errorf("no supported structural, MEP, or electrical IFC elements extracted")
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].NodeID < out[j].NodeID
+	})
+	if len(out) == 0 {
+		return nil, fmt.Errorf("no supported IFCSLAB/IFCBEAM/IFCCHILLER/IFCELECTRICDISTRIBUTIONBOARD elements found")
 	}
-	return nodes, nil
+	return out, nil
 }
 
-func readSTEPEntities(r io.Reader) (map[string]stepEntity, error) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
-
-	var stmtBuf strings.Builder
-	entities := make(map[string]stepEntity)
-	inData := false
-
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "/*") {
-			continue
-		}
-		upper := strings.ToUpper(line)
-		if upper == "DATA;" {
-			inData = true
-			continue
-		}
-		if upper == "ENDSEC;" {
-			inData = false
-			continue
-		}
-		if !inData {
-			continue
-		}
-		stmtBuf.WriteString(line)
-		stmtBuf.WriteByte(' ')
-		if !strings.HasSuffix(line, ";") {
-			continue
-		}
-
-		stmt := strings.TrimSpace(stmtBuf.String())
-		stmtBuf.Reset()
-		stmt = strings.TrimSuffix(stmt, ";")
-
-		ent, ok := parseSingleStatement(stmt)
-		if ok {
-			entities[ent.ID] = ent
-		}
+func mapIFCTypeToDiscipline(ifcType string) (string, bool) {
+	switch ifcType {
+	case "IFCSLAB", "IFCBEAM", "IFCCOLUMN", "IFCFOOTING":
+		return DisciplineStructural, true
+	case "IFCCHILLER", "IFCAIRTERMINALBOX", "IFCPIPEFITTING", "IFCPUMP":
+		return DisciplineMEP, true
+	case "IFCELECTRICDISTRIBUTIONBOARD", "IFCTRANSFORMER", "IFCJUNCTIONBOX":
+		return DisciplineElectrical, true
+	default:
+		return "", false
 	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	return entities, nil
 }
 
-func parseSingleStatement(stmt string) (stepEntity, bool) {
-	if !strings.HasPrefix(stmt, "#") {
-		return stepEntity{}, false
+func extractDisciplineParams(ifcType, disc string, props map[string]float64) []int64 {
+	get := func(keys ...string) int64 {
+		for _, k := range keys {
+			if v, ok := props[strings.ToLower(k)]; ok {
+				return int64(math.Round(v))
+			}
+		}
+		return 0
 	}
-	eqIdx := strings.IndexByte(stmt, '=')
-	if eqIdx <= 1 {
-		return stepEntity{}, false
+
+	switch disc {
+	case DisciplineStructural:
+		if ifcType == "IFCBEAM" {
+			sf := get("safetyfactorbps", "safety_factor_bps")
+			if sf == 0 {
+				sf = 15000
+			}
+			minSlab := get("minslabmm", "min_slab_mm")
+			if minSlab == 0 {
+				minSlab = 300
+			}
+			minConc := get("minconcretempa", "min_concrete_mpa")
+			if minConc == 0 {
+				minConc = 35
+			}
+			return []int64{get("reactionkn", "reaction_kn", "loadkn"), minSlab, minConc, sf}
+		}
+		return []int64{
+			get("slabthicknessmm", "slab_thickness_mm", "thicknessmm"),
+			get("maxshearkn", "max_shear_kn", "shearkn"),
+			get("deadloadkn", "dead_load_kn"),
+			get("concretempa", "concrete_mpa"),
+		}
+	case DisciplineMEP:
+		return []int64{
+			get("supplyflowlpm", "demandflowlpm", "flowlpm"),
+			get("maxheadlosspa", "branchheadlosspa", "headlosspa"),
+			get("availablethermalkw", "requiredthermalkw", "thermalkw"),
+		}
+	case DisciplineElectrical:
+		return []int64{
+			get("busratingamps", "demandamps", "amps"),
+			get("faultcapacityka", "branchfaultka", "faultka"),
+			get("nominalvoltagev", "linevoltagev", "voltagev"),
+			get("maxvoltagedropbps", "estimateddropbps", "voltagedropbps"),
+		}
+	default:
+		return []int64{}
 	}
-	id := strings.TrimSpace(stmt[:eqIdx])
-	rhs := strings.TrimSpace(stmt[eqIdx+1:])
-	openIdx := strings.IndexByte(rhs, '(')
-	closeIdx := strings.LastIndexByte(rhs, ')')
-	if openIdx <= 0 || closeIdx <= openIdx {
-		return stepEntity{}, false
-	}
-	entType := strings.ToUpper(strings.TrimSpace(rhs[:openIdx]))
-	argStr := rhs[openIdx+1 : closeIdx]
-	return stepEntity{
-		ID:   id,
-		Type: entType,
-		Args: splitTopLevelCSV(argStr),
-	}, true
 }
 
-func splitTopLevelCSV(s string) []string {
-	var parts []string
+func collapseSTEPLines(raw string) []string {
+	var statements []string
+	var buf strings.Builder
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "/*") || strings.HasPrefix(trimmed, "ISO-10303") ||
+			trimmed == "HEADER;" || trimmed == "DATA;" || trimmed == "ENDSEC;" || strings.HasPrefix(trimmed, "END-ISO") {
+			continue
+		}
+		buf.WriteString(trimmed)
+		if strings.HasSuffix(trimmed, ";") {
+			statements = append(statements, buf.String())
+			buf.Reset()
+		} else {
+			buf.WriteByte(' ')
+		}
+	}
+	return statements
+}
+
+func splitSTEPArgs(raw string) []string {
+	var out []string
 	var cur strings.Builder
 	depth := 0
-	inQuote := false
+	inString := false
 
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
 		if c == '\'' {
-			inQuote = !inQuote
-			cur.WriteByte(c)
-			continue
+			inString = !inString
 		}
-		if !inQuote {
+		if !inString {
 			if c == '(' {
 				depth++
 			} else if c == ')' && depth > 0 {
 				depth--
 			} else if c == ',' && depth == 0 {
-				parts = append(parts, strings.TrimSpace(cur.String()))
+				out = append(out, strings.TrimSpace(cur.String()))
 				cur.Reset()
 				continue
 			}
@@ -281,131 +317,37 @@ func splitTopLevelCSV(s string) []string {
 		cur.WriteByte(c)
 	}
 	if cur.Len() > 0 {
-		parts = append(parts, strings.TrimSpace(cur.String()))
-	}
-	return parts
-}
-
-func parseSTEPList(raw string) []string {
-	t := strings.TrimSpace(raw)
-	if !strings.HasPrefix(t, "(") || !strings.HasSuffix(t, ")") {
-		return nil
-	}
-	inner := strings.TrimSpace(t[1 : len(t)-1])
-	if inner == "" {
-		return nil
-	}
-	items := splitTopLevelCSV(inner)
-	out := make([]string, 0, len(items))
-	for _, it := range items {
-		out = append(out, strings.TrimSpace(it))
+		out = append(out, strings.TrimSpace(cur.String()))
 	}
 	return out
 }
 
-func unquoteSTEP(raw string) string {
-	t := strings.TrimSpace(raw)
-	if t == "$" || t == "*" {
+func unquoteSTEP(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '\'' && s[len(s)-1] == '\'' {
+		return strings.TrimSpace(s[1 : len(s)-1])
+	}
+	if s == "$" {
 		return ""
 	}
-	if len(t) >= 2 && t[0] == '\'' && t[len(t)-1] == '\'' {
-		return strings.ReplaceAll(t[1:len(t)-1], "''", "'")
-	}
-	return t
+	return s
 }
 
-func argAt(args []string, idx int) string {
-	if idx < 0 || idx >= len(args) {
-		return ""
-	}
-	return args[idx]
-}
-
-func propOrDefault(props map[string]string, key, fallback string) string {
-	if v, ok := props[key]; ok {
-		u := unquoteSTEP(v)
-		if u != "" {
-			return u
+func sanitizeNodeID(name string) string {
+	var b strings.Builder
+	for i := 0; i < len(name) && b.Len() < 64; i++ {
+		c := name[i]
+		switch {
+		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
+			b.WriteByte(c)
+		case c == '-' || c == '_' || c == '.':
+			b.WriteByte(c)
+		case c == ' ':
+			b.WriteByte('_')
 		}
 	}
-	return fallback
-}
-
-func classifyIFCEntity(ifcType string) (string, bool) {
-	switch ifcType {
-	case "IFCSLAB", "IFCCOLUMN", "IFCBEAM", "IFCFOOTING", "IFCWALL", "IFCMEMBER":
-		return DisciplineStructural, true
-	case "IFCCHILLER", "IFCAIRTERMINAL", "IFCPUMP", "IFCPIPEFITTING", "IFCPIPESEGMENT", "IFCENERGYCONVERSIONDEVICE":
-		return DisciplineMEP, true
-	case "IFCELECTRICDISTRIBUTIONBOARD", "IFCTRANSFORMER", "IFCSWITCHINGDEVICE", "IFCCABLECARRIERSEGMENT":
-		return DisciplineElectrical, true
-	default:
-		return "", false
+	if b.Len() == 0 {
+		return "NODE_UNKNOWN"
 	}
-}
-
-func extractSupplyVector(disc string, props map[string]string) []int64 {
-	switch disc {
-	case DisciplineStructural:
-		return []int64{
-			propInt(props, "SlabThicknessMM", 1, 350),
-			propInt(props, "MaxShearKN", 1, 1200),
-			propInt(props, "DeadLoadKN", 1, 200),
-			propInt(props, "ConcreteMPa", 1, 40),
-		}
-	case DisciplineMEP:
-		return []int64{
-			propInt(props, "SupplyFlowLPM", 1, 900),
-			propInt(props, "MaxHeadLossPa", 1, 45000),
-			propInt(props, "AvailableThermalKW", 1, 500),
-		}
-	case DisciplineElectrical:
-		return []int64{
-			propInt(props, "BusRatingAmps", 1, 800),
-			propInt(props, "FaultCapacityKA", 1, 65),
-			propInt(props, "NominalVoltageV", 1, 480),
-			propInt(props, "MaxVoltageDropBps", 1, 300),
-		}
-	default:
-		return nil
-	}
-}
-
-func extractDemandVector(edgeDisc string, props map[string]string) []int64 {
-	switch edgeDisc {
-	case DisciplineStructural:
-		return []int64{
-			propInt(props, "ReactionKN", 1, 220),
-			propInt(props, "MinSlabMM", 1, 300),
-			propInt(props, "MinConcreteMPa", 1, 35),
-			propInt(props, "SafetyFactorBps", 1, 15000),
-		}
-	case DisciplineMEP:
-		return []int64{
-			propInt(props, "DemandFlowLPM", 1, 300),
-			propInt(props, "BranchHeadLossPa", 1, 25000),
-			propInt(props, "RequiredThermalKW", 1, 180),
-		}
-	case DisciplineElectrical:
-		return []int64{
-			propInt(props, "DemandAmps", 1, 250),
-			propInt(props, "BranchFaultKA", 1, 42),
-			propInt(props, "LineVoltageV", 1, 480),
-			propInt(props, "EstimatedDropBps", 1, 200),
-		}
-	default:
-		return nil
-	}
-}
-
-func propInt(props map[string]string, key string, scale float64, fallback int64) int64 {
-	raw, ok := props[key]
-	if !ok {
-		return fallback
-	}
-	v, err := ParseFixedUnit(raw, scale)
-	if err != nil {
-		return fallback
-	}
-	return v
+	return strings.ToUpper(b.String())
 }
