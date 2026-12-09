@@ -40,7 +40,6 @@ export async function abciQuery(
     },
   };
 
-  // Route through /api/rpc in browser to prevent CORS rejections against local gnodev or custom nodes.
   const useProxy = typeof window !== "undefined";
   const res = await fetch(useProxy ? "/api/rpc" : network.rpcUrl, {
     method: "POST",
@@ -56,14 +55,19 @@ export async function abciQuery(
   if (json.error?.message) {
     throw new Error(json.error.message);
   }
-  const rb = json?.result?.response?.ResponseBase;
-  if (rb?.Error?.message) {
-    throw new Error(rb.Error.message + (rb.Log ? `: ${rb.Log}` : ""));
+
+  const rawResp = json?.result?.response;
+  const rb = rawResp?.ResponseBase || rawResp;
+  const errMsg = rb?.Error?.message || (rb?.code && rb.code !== 0 ? rb.log || `ABCI code ${rb.code}` : "");
+  if (errMsg) {
+    throw new Error(errMsg + (rb?.Log ? `: ${rb.Log}` : ""));
   }
-  if (!rb?.Data) {
-    return rb?.Log || "";
+
+  const b64 = rb?.Data || rb?.value || "";
+  if (!b64) {
+    return rb?.Log || rb?.log || "";
   }
-  return fromBase64UTF8(rb.Data);
+  return fromBase64UTF8(b64);
 }
 
 export async function fetchDagSnapshot(

@@ -25,9 +25,11 @@ function isAllowedTarget(rawUrl: string): boolean {
 
 export async function POST(req: NextRequest) {
   try {
+    const queryTarget = req.nextUrl.searchParams.get("target");
     const body = await req.json();
-    const targetRpc = typeof body?.targetRpc === "string" ? body.targetRpc : "";
-    const rpcPayload = body?.rpcPayload;
+
+    const targetRpc = queryTarget || (typeof body?.targetRpc === "string" ? body.targetRpc : "");
+    const rpcPayload = queryTarget ? body : body?.rpcPayload;
 
     if (!targetRpc || !isAllowedTarget(targetRpc) || !rpcPayload || typeof rpcPayload !== "object") {
       return NextResponse.json({ error: "Disallowed or malformed RPC target" }, { status: 400 });

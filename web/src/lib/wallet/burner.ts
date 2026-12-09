@@ -1,14 +1,23 @@
 import { GnoJSONRPCProvider, GnoWallet } from "@gnolang/gno-js-client";
 import { TransactionEndpoint } from "@gnolang/tm2-js-client";
+import { generateMnemonic, validateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english";
 import type { GnoNetwork } from "../config/networks";
 import type { RealmCallRequest, TxReceipt, WalletSession } from "./types";
 
 const STORAGE_KEY = "taintdag_burner_mnemonic_v1";
 
+function getProxiedRpcUrl(network: GnoNetwork): string {
+  if (typeof window !== "undefined") {
+    return `${window.location.origin}/api/rpc?target=${encodeURIComponent(network.rpcUrl)}`;
+  }
+  return network.rpcUrl;
+}
+
 export async function createOrLoadBurnerWallet(): Promise<WalletSession> {
   if (typeof window !== "undefined") {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved) {
+    if (saved && validateMnemonic(saved, wordlist)) {
       return hydrateMnemonicSession(saved, "burner", "Browser Burner Wallet");
     }
   }
@@ -16,18 +25,11 @@ export async function createOrLoadBurnerWallet(): Promise<WalletSession> {
 }
 
 export async function regenerateBurnerWallet(): Promise<WalletSession> {
-  const wallet = await GnoWallet.createRandom();
-  const mnemonic = await wallet.getMnemonic();
-  if (typeof window !== "undefined" && mnemonic) {
+  const mnemonic = generateMnemonic(wordlist, 256);
+  if (typeof window !== "undefined") {
     window.localStorage.setItem(STORAGE_KEY, mnemonic);
   }
-  const address = await wallet.getAddress();
-  return {
-    kind: "burner",
-    label: "Browser Burner Wallet",
-    address,
-    mnemonic: mnemonic || undefined,
-  };
+  return hydrateMnemonicSession(mnemonic, "burner", "Browser Burner Wallet");
 }
 
 export async function importMnemonicSession(
@@ -36,9 +38,8 @@ export async function importMnemonicSession(
   label: string
 ): Promise<WalletSession> {
   const clean = mnemonic.trim().toLowerCase().replace(/\s+/g, " ");
-  const words = clean.split(" ");
-  if (words.length !== 12 && words.length !== 24) {
-    throw new Error("Mnemonic must contain 12 or 24 BIP39 words.");
+  if (!validateMnemonic(clean, wordlist)) {
+    throw new Error("Invalid BIP39 mnemonic checksum.");
   }
   if (kind === "burner" && typeof window !== "undefined") {
     window.localStorage.setItem(STORAGE_KEY, clean);
@@ -68,7 +69,7 @@ export async function callWithMnemonicWallet(
     throw new Error(`Network ${network.chainId} is configured for read-only audit.`);
   }
 
-  const provider = await GnoJSONRPCProvider.create(network.rpcUrl);
+  const provider = await GnoJSONRPCProvider.create(getProxiedRpcUrl(network));
   const wallet = await GnoWallet.fromMnemonic(session.mnemonic);
   wallet.connect(provider);
 
@@ -99,7 +100,7 @@ export async function transferFromMnemonicWallet(
   if (!session.mnemonic) {
     throw new Error("Mnemonic signer missing from wallet session");
   }
-  const provider = await GnoJSONRPCProvider.create(network.rpcUrl);
+  const provider = await GnoJSONRPCProvider.create(getProxiedRpcUrl(network));
   const wallet = await GnoWallet.fromMnemonic(session.mnemonic);
   wallet.connect(provider);
 
