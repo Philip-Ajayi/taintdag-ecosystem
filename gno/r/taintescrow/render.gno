@@ -9,32 +9,6 @@ import (
 	"gno.land/p/nt/mux/v0"
 )
 
-func jsonEscape(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			if c < 0x20 {
-				b.WriteByte(' ')
-			} else {
-				b.WriteByte(c)
-			}
-		}
-	}
-	return b.String()
-}
-
 func Render(path string) string {
 	router := mux.NewRouter()
 	router.NotFoundHandler = func(res *mux.ResponseWriter, req *mux.Request) {
@@ -97,7 +71,6 @@ func renderDetail(res *mux.ResponseWriter, req *mux.Request) {
 	}
 }
 
-// GetEscrowsJSON returns bounded escrow list JSON for vm/qeval frontend queries.
 func GetEscrowsJSON(page, limit int) string {
 	win := taintcodec.BuildPageWindow(escrows.Size(), page, limit, 50)
 	var b strings.Builder
@@ -119,17 +92,17 @@ func GetEscrowsJSON(page, limit int) string {
 		b.WriteString(`,"nodeId":"`)
 		b.WriteString(jsonEscape(e.NodeID))
 		b.WriteString(`","depositor":"`)
-		b.WriteString(e.Depositor.String())
+		b.WriteString(jsonEscape(e.Depositor.String()))
 		b.WriteString(`","recipient":"`)
-		b.WriteString(e.Recipient.String())
+		b.WriteString(jsonEscape(e.Recipient.String()))
 		b.WriteString(`","arbiter":"`)
-		b.WriteString(e.Arbiter.String())
+		b.WriteString(jsonEscape(e.Arbiter.String()))
 		b.WriteString(`","amountUgnot":`)
 		b.WriteString(strconv.FormatInt(e.AmountUgnot, 10))
 		b.WriteString(`,"deadlineH":`)
 		b.WriteString(strconv.FormatInt(e.DeadlineH, 10))
 		b.WriteString(`,"status":"`)
-		b.WriteString(e.Status)
+		b.WriteString(jsonEscape(e.Status))
 		b.WriteString(`","disputeNote":"`)
 		b.WriteString(jsonEscape(e.DisputeNote))
 		b.WriteString(`","settledReason":"`)
@@ -138,5 +111,31 @@ func GetEscrowsJSON(page, limit int) string {
 		return false
 	})
 	b.WriteString(`]}`)
+	return b.String()
+}
+
+func jsonEscape(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch c {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if c < 0x20 {
+				b.WriteByte(' ')
+			} else {
+				b.WriteByte(c)
+			}
+		}
+	}
 	return b.String()
 }

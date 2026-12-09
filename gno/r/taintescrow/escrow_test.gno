@@ -14,11 +14,12 @@ import (
 )
 
 var (
-	ownerAddr  = testutils.TestAddress("owner")
-	arbiter    = testutils.TestAddress("arbiter")
-	leadPE     = testutils.TestAddress("lead-pe")
-	subAddr    = testutils.TestAddress("sub-steel")
-	digestHex  = strings.Repeat("d", 64)
+	ownerAddr = testutils.TestAddress("owner")
+	arbiter   = testutils.TestAddress("arbiter")
+	leadPE    = testutils.TestAddress("lead-pe")
+	subAddr   = testutils.TestAddress("sub-steel")
+	stranger  = testutils.TestAddress("stranger")
+	digestHex = strings.Repeat("d", 64)
 )
 
 func resetEscrowState() {
@@ -28,7 +29,6 @@ func resetEscrowState() {
 }
 
 func setupDagWithNodes(cur realm) {
-	// Align taintdag coordinator to the current test origin so repeated runs stay deterministic.
 	if taintdag.Coordinator() != ownerAddr {
 		testing.SetRealm(testing.NewUserRealm(taintdag.Coordinator()))
 		taintdag.ProposeCoordinator(cross(cur), ownerAddr)
@@ -49,7 +49,6 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 	resetEscrowState()
 	setupDagWithNodes(cur)
 
-	// Fund escrow for ESC_BEAM with 5,000,000 ugnot.
 	testing.SetRealm(testing.NewUserRealm(ownerAddr))
 	testing.SetOriginSend(chain.Coins{chain.NewCoin(DenomUgnot, 5000000)})
 	eid := CreateDrawEscrow(cross(cur), "ESC_BEAM", arbiter, 500)
@@ -57,13 +56,11 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 	uassert.Equal(t, uint64(1), eid)
 	uassert.Equal(t, int64(5000000), totalLocked)
 
-	// Attempt to release while ESC_BEAM is still DRAFT must abort.
 	testing.SetRealm(testing.NewUserRealm(subAddr))
 	uassert.AbortsContains(t, cur, "must be APPROVED", func() {
 		ReleaseApprovedDraw(cross(cur), eid)
 	})
 
-	// Approve slab & beam, then release draw.
 	testing.SetRealm(testing.NewUserRealm(leadPE))
 	taintdag.ApproveRootNode(cross(cur), "ESC_SLAB")
 	testing.SetRealm(testing.NewUserRealm(subAddr))
@@ -74,7 +71,6 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 	subCoins := banker.NewBanker(banker.BankerTypeReadonly, cur).GetCoins(subAddr)
 	uassert.Equal(t, int64(5000000), subCoins.AmountOf(DenomUgnot))
 
-	// Fund second escrow, force CHANGE_ORDER_HOLD on beam, escalate dispute, and arbitrate 60/40 split.
 	testing.SetRealm(testing.NewUserRealm(leadPE))
 	taintdag.PublishUpstreamAddendum(cross(cur), "ESC_SLAB", strings.Repeat("e", 64), "", "250,1200,200,40")
 	taintdag.ApproveRootNode(cross(cur), "ESC_SLAB")
@@ -86,6 +82,12 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 
 	testing.SetRealm(testing.NewUserRealm(subAddr))
 	uassert.Equal(t, taintdag.StatusChangeOrderHold, taintdag.VerifyAndAdvance(cross(cur), "ESC_BEAM", false, true))
+
+	// Unrelated stranger cannot escalate disputes even during CHANGE_ORDER_HOLD.
+	testing.SetRealm(testing.NewUserRealm(stranger))
+	uassert.AbortsContains(t, cur, "authorized project party", func() {
+		FlagHoldDispute(cross(cur), eid2, "Spam")
+	})
 
 	testing.SetRealm(testing.NewUserRealm(ownerAddr))
 	FlagHoldDispute(cross(cur), eid2, "Slab revision shrank below girder minimum")

@@ -22,8 +22,6 @@ const (
 	EscrowRefunded = "REFUNDED"
 )
 
-// DrawEscrow binds a funded ugnot milestone draw to a specific taintdag WorkNode.
-// Funds cannot release while the bound node is DRAFT or CHANGE_ORDER_HOLD unless settled via arbitration.
 type DrawEscrow struct {
 	EscrowID      uint64
 	NodeID        string
@@ -38,12 +36,11 @@ type DrawEscrow struct {
 }
 
 var (
-	escrows      avl.Tree // padUint64(escrowID) -> *DrawEscrow
+	escrows      avl.Tree
 	nextEscrowID uint64
 	totalLocked  int64
 )
 
-// CreateDrawEscrow locks exact attached ugnot funds against a registered taintdag WorkNode.
 func CreateDrawEscrow(
 	cur realm,
 	nodeID string,
@@ -53,7 +50,6 @@ func CreateDrawEscrow(
 	if !cur.IsCurrent() {
 		panic("taintescrow: invalid realm frame")
 	}
-	// EOA check paired with unsafe.OriginSend guarantees coins arrived at this realm's address.
 	if !cur.Previous().IsUserCall() {
 		panic("taintescrow: CreateDrawEscrow requires direct EOA call")
 	}
@@ -70,7 +66,7 @@ func CreateDrawEscrow(
 		panic("taintescrow: invalid arbiter address")
 	}
 
-	status, leadPE, sub, _, ok := taintdag.GetNodeParties(nodeID)
+	status, _, sub, _, ok := taintdag.GetNodeParties(nodeID)
 	if !ok || status == "" {
 		panic("taintescrow: nodeID does not exist in taintdag")
 	}
@@ -81,7 +77,6 @@ func CreateDrawEscrow(
 	if arbiter == depositor || arbiter == sub {
 		panic("taintescrow: arbiter must be independent of depositor and subcontractor")
 	}
-	_ = leadPE
 
 	nextEscrowID++
 	key := taintcodec.PadUint64(nextEscrowID)
@@ -107,7 +102,6 @@ func CreateDrawEscrow(
 	return nextEscrowID
 }
 
-// ReleaseApprovedDraw pays the subcontractor if and only if the bound taintdag node is APPROVED.
 func ReleaseApprovedDraw(cur realm, escrowID uint64) {
 	if !cur.IsCurrent() {
 		panic("taintescrow: invalid realm frame")
@@ -132,7 +126,6 @@ func ReleaseApprovedDraw(cur realm, escrowID uint64) {
 		panic("taintescrow: bound work package status is " + nodeStatus + ", must be APPROVED")
 	}
 
-	// Checks-Effects-Interactions ordering prior to banker transfer.
 	amount := esc.AmountUgnot
 	esc.Status = EscrowReleased
 	esc.SettledReason = "WORK_PACKAGE_APPROVED"
@@ -149,7 +142,6 @@ func ReleaseApprovedDraw(cur realm, escrowID uint64) {
 	)
 }
 
-// FlagHoldDispute freezes an escrow when its node enters CHANGE_ORDER_HOLD or when a party escalates.
 func FlagHoldDispute(cur realm, escrowID uint64, reason string) {
 	if !cur.IsCurrent() {
 		panic("taintescrow: invalid realm frame")
@@ -189,7 +181,6 @@ func FlagHoldDispute(cur realm, escrowID uint64, reason string) {
 	)
 }
 
-// ResolveDispute lets the designated independent arbiter split locked funds (0..10000 bps to recipient).
 func ResolveDispute(cur realm, escrowID uint64, recipientShareBps int64, settlementNote string) {
 	if !cur.IsCurrent() {
 		panic("taintescrow: invalid realm frame")
@@ -240,7 +231,6 @@ func ResolveDispute(cur realm, escrowID uint64, recipientShareBps int64, settlem
 	)
 }
 
-// ReclaimExpiredDraw refunds the depositor after DeadlineH if the work package remains unapproved.
 func ReclaimExpiredDraw(cur realm, escrowID uint64) {
 	if !cur.IsCurrent() {
 		panic("taintescrow: invalid realm frame")
@@ -274,7 +264,6 @@ func ReclaimExpiredDraw(cur realm, escrowID uint64) {
 	b.SendCoins(cur.Address(), esc.Depositor, chain.Coins{chain.NewCoin(DenomUgnot, amount)})
 }
 
-// TotalLockedUgnot returns total active escrowed ugnot tracked by the state machine.
 func TotalLockedUgnot() int64 {
 	return totalLocked
 }

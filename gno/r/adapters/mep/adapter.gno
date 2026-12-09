@@ -55,7 +55,7 @@ func CertifyHydronicEdge(
 	parentVec, okP := taintcodec.ParseInt64CSV(parentVecCSV)
 	childVec, okC := taintcodec.ParseInt64CSV(childVecCSV)
 	if !okP || !okC {
-		panic("mep_adapter: malformed csv parameter vector")
+		panic("mep_adapter: malformed CSV parameter vector")
 	}
 
 	res := taintmath.EvaluateEdge(taintmath.DisciplineMEP, parentVec, childVec, priorFlowLPM, priorThermalKW)
