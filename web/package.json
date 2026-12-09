@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@gnolang/gno-js-client": "^3.0.0",
-    "@gnolang/tm2-js-client": "^1.8.0",
+    "@gnolang/tm2-js-client": "^2.0.4",
     "@scure/bip39": "^1.4.0",
     "framer-motion": "^11.11.17",
     "lucide-react": "^0.460.0",

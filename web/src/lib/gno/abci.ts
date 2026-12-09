@@ -110,7 +110,12 @@ export async function fetchAccountCoins(network: GnoNetwork, address: string): P
   try {
     const raw = await abciQuery(network, `auth/accounts/${address}`, "");
     const parsed = JSON.parse(raw);
-    const coins = parsed?.BaseAccount?.coins || parsed?.coins || "";
+    const coins =
+      parsed?.value?.coins ||
+      parsed?.BaseAccount?.coins ||
+      parsed?.value?.BaseAccount?.coins ||
+      parsed?.coins ||
+      "";
     return typeof coins === "string" && coins ? coins : "0ugnot";
   } catch {
     return "0ugnot";

@@ -17,7 +17,7 @@ add_pkg() {
     -pkgpath "${pkg_path}" \
     -pkgdir "${pkg_dir}" \
     -gas-fee 1000000ugnot \
-    -gas-wanted 12000000 \
+    -gas-wanted 25000000 \
     -max-deposit 10000000ugnot \
     -chainid "${CHAIN_ID}" \
     -remote "${RPC_URL}" \

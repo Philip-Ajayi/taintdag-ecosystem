@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Check,
@@ -62,9 +62,9 @@ export function WalletModal({
   const [copied, setCopied] = useState(false);
   const [fundTarget, setFundTarget] = useState("");
   const [fundStatus, setFundStatus] = useState("");
+  const [hasAdena, setHasAdena] = useState(false);
 
-  const [hasAdena, setHasAdena] = React.useState(false);
-  React.useEffect(() => {
+  useEffect(() => {
     setHasAdena(Boolean(getAdenaExtension()));
   }, [open]);
 
@@ -127,7 +127,6 @@ export function WalletModal({
               </div>
             )}
 
-            {/* Chain + Namespace selector */}
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-300">
@@ -176,7 +175,6 @@ export function WalletModal({
               </div>
             </div>
 
-            {/* Active Session Banner */}
             {session && (
               <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -240,7 +238,6 @@ export function WalletModal({
               </div>
             )}
 
-            {/* Signer Options */}
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <button
                 disabled={busy}
@@ -297,7 +294,6 @@ export function WalletModal({
               </button>
             </div>
 
-            {/* gnodev test1 -> Peer / Burner Funding Helper */}
             {network.chainId === "dev" && session?.kind === "local-dev" && (
               <div className="mt-5 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
                 <h3 className="text-xs font-semibold text-slate-200">
@@ -333,7 +329,6 @@ export function WalletModal({
               </div>
             )}
 
-            {/* Import custom 12/24-word mnemonic */}
             <div className="mt-5 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
               <label className="block text-xs font-medium text-slate-300">
                 Or Import Existing 12 / 24-Word Gno Mnemonic (PE / Subcontractor / Arbiter Role)

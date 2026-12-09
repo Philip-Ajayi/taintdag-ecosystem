@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { FileCode2, Lock, Upload } from "lucide-react";
+import { FileCode2, GitBranch, Lock, Upload } from "lucide-react";
 import { parseScheduleOrIfcFile, type ParsedWorkElement } from "@/lib/ifc/browser-parser";
 import { sealBrowserSpecPayload } from "@/lib/ifc/sealed-crypto";
-import { buildRegisterNodeCall } from "@/lib/gno/tx-builder";
+import { buildAddDependencyCall, buildRegisterNodeCall } from "@/lib/gno/tx-builder";
 import type { RealmCallRequest } from "@/lib/wallet/types";
 
 const SAMPLE_IFC = `ISO-10303-21;
@@ -20,6 +20,13 @@ DATA;
 #14=IFCPROPERTYSINGLEVALUE('ConcreteMPa',$,IFCPRESSUREMEASURE(45),$);
 #15=IFCPROPERTYSET('PSET_501',#1,'TaintStructural',$,(#11,#12,#13,#14));
 #16=IFCRELDEFINESBYPROPERTIES('REL_501',#1,$,$,(#10),#15);
+#20=IFCCHILLER('4N7Rt$x5K11042',#1,'ROOF_CHILLER_L5',$,'Chiller',#2,#4,'M-501',.WATERCOOLED.);
+#21=IFCPROPERTYSINGLEVALUE('SupplyFlowLPM',$,IFCVOLUMETRICFLOWRATEMEASURE(600),$);
+#22=IFCPROPERTYSINGLEVALUE('MaxHeadLossPa',$,IFCPRESSUREMEASURE(32000),$);
+#23=IFCPROPERTYSINGLEVALUE('AvailableThermalKW',$,IFCPOWERMEASURE(320),$);
+#24=IFCPROPERTYSET('PSET_502',#1,'TaintMEP',$,(#21,#22,#23));
+#25=IFCRELDEFINESBYPROPERTIES('REL_502',#1,$,$,(#20),#24);
+#30=IFCRELAGGREGATES('5R5Iu$w7A00001',#1,'SlabSupportsChiller',$,#10,(#20));
 ENDSEC;
 END-ISO-10303-21;`;
 
@@ -34,6 +41,8 @@ export function BimDropzone({ namespace, signerAddress, onExecuteTx }: BimDropzo
   const [passphrase, setPassphrase] = useState("");
   const [leadPE, setLeadPE] = useState("");
   const [subcontractor, setSubcontractor] = useState("g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj");
+  const [edgeDisciplineMap, setEdgeDisciplineMap] = useState<Record<string, string>>({});
+  const [edgeDemandMap, setEdgeDemandMap] = useState<Record<string, string>>({});
   const [sealedMap, setSealedMap] = useState<Record<string, string>>({});
   const [err, setErr] = useState("");
 
@@ -47,6 +56,24 @@ export function BimDropzone({ namespace, signerAddress, onExecuteTx }: BimDropzo
     setErr("");
     try {
       const parsed = await parseScheduleOrIfcFile(fileName, text);
+      const discById = new Map(parsed.map((p) => [p.nodeId, p.discipline]));
+      const nextDisc: Record<string, string> = {};
+      const nextDemand: Record<string, string> = {};
+      for (const el of parsed) {
+        for (const pId of el.parentIds) {
+          const k = `${el.nodeId}->${pId}`;
+          const pDisc = discById.get(pId) || "STRUCTURAL";
+          nextDisc[k] = pDisc;
+          nextDemand[k] =
+            pDisc === "MEP"
+              ? "300,25000,180"
+              : pDisc === "ELECTRICAL"
+              ? "250,42,480,200"
+              : "220,300,35,15000";
+        }
+      }
+      setEdgeDisciplineMap(nextDisc);
+      setEdgeDemandMap(nextDemand);
       setElements(parsed);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to parse engineering file");
@@ -62,7 +89,7 @@ export function BimDropzone({ namespace, signerAddress, onExecuteTx }: BimDropzo
             Zero-Upload Browser IFC / CSV Canonicalizer
           </h3>
           <p className="mt-0.5 text-xs text-slate-400">
-            Extracts fixed-point tolerances locally and computes SHA-256 ParamDigests without uploading proprietary BIM files.
+            Extracts fixed-point tolerances and STEP aggregation links locally without uploading proprietary BIM files.
           </p>
         </div>
 
@@ -165,9 +192,54 @@ export function BimDropzone({ namespace, signerAddress, onExecuteTx }: BimDropzo
                 </div>
               </div>
               <p className="mt-1 font-mono text-[11px] text-slate-400">
-                Vector: [{el.paramsCsv}] · Parents: {el.parentIds.length ? el.parentIds.join(", ") : "root"} · Digest:{" "}
-                {el.paramDigest.slice(0, 20)}…
+                Vector: [{el.paramsCsv}] · Digest: {el.paramDigest.slice(0, 20)}…
               </p>
+
+              {el.parentIds.length > 0 && (
+                <div className="mt-2 space-y-1.5 border-t border-slate-800 pt-2">
+                  {el.parentIds.map((pId) => {
+                    const edgeKey = `${el.nodeId}->${pId}`;
+                    return (
+                      <div key={edgeKey} className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-sky-300">
+                          <GitBranch className="h-3 w-3" /> {pId}
+                        </span>
+                        <select
+                          value={edgeDisciplineMap[edgeKey] || "STRUCTURAL"}
+                          onChange={(e) => setEdgeDisciplineMap((m) => ({ ...m, [edgeKey]: e.target.value }))}
+                          className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-white"
+                        >
+                          <option value="STRUCTURAL">STRUCTURAL</option>
+                          <option value="MEP">MEP</option>
+                          <option value="ELECTRICAL">ELECTRICAL</option>                        </select>
+                        <input
+                          value={edgeDemandMap[edgeKey] || "220,300,35,15000"}
+                          onChange={(e) => setEdgeDemandMap((m) => ({ ...m, [edgeKey]: e.target.value }))}
+                          className="w-36 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-white"
+                        />
+                        <button
+                          disabled={!signerAddress}
+                          onClick={() =>
+                            onExecuteTx(
+                              buildAddDependencyCall(namespace, {
+                                childId: el.nodeId,
+                                parentId: pId,
+                                edgeDiscipline: edgeDisciplineMap[edgeKey] || "STRUCTURAL",
+                                requiredAdapter: "",
+                                demandParamsCsv: edgeDemandMap[edgeKey] || "220,300,35,15000",
+                              })
+                            )
+                          }
+                          className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-500/25 disabled:opacity-45"
+                        >
+                          Link Edge
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {sealedMap[el.nodeId] && (
                 <pre className="mt-2 max-h-24 overflow-auto rounded bg-black/50 p-2 font-mono text-[10px] text-emerald-300">
                   {sealedMap[el.nodeId]}

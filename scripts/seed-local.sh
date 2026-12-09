@@ -22,19 +22,19 @@ call_dag() {
 }
 
 call_dag -func RegisterNode \
-  -args "ROOT_SLAB" -args "Roof Transfer Slab Podium" -args "STRUCTURAL" -args "2O2Fr$t4X79901" \
+  -args "ROOT_SLAB" -args "Roof Transfer Slab Podium" -args "STRUCTURAL" -args '2O2Fr$t4X79901' \
   -args "${COORD}" -args "${SUB_ADDR}" -args "${DIG_SLAB}" -args "" -args "350,1200,200,40"
 
 call_dag -func RegisterNode \
-  -args "MAIN_SWG" -args "Main 480V Distribution Switchgear" -args "ELECTRICAL" -args "3B9Km$q1P88210" \
+  -args "MAIN_SWG" -args "Main 480V Distribution Switchgear" -args "ELECTRICAL" -args '3B9Km$q1P88210' \
   -args "${COORD}" -args "${SUB_ADDR}" -args "${DIG_SWG}" -args "" -args "800,65,480,300"
 
 call_dag -func RegisterNode \
-  -args "CH_HDR" -args "Primary Chilled Water Header" -args "MEP" -args "1Z8Lp$w2M44109" \
+  -args "CH_HDR" -args "Primary Chilled Water Header" -args "MEP" -args '1Z8Lp$w2M44109' \
   -args "${COORD}" -args "${SUB_ADDR}" -args "${DIG_CH}" -args "" -args "1200,45000,600"
 
 call_dag -func RegisterNode \
-  -args "ROOF_CHILLER" -args "Penthouse Chiller Unit #1" -args "MEP" -args "4N7Rt$x5K11042" \
+  -args "ROOF_CHILLER" -args "Penthouse Chiller Unit #1" -args "MEP" -args '4N7Rt$x5K11042' \
   -args "${COORD}" -args "${SUB_ADDR}" -args "${DIG_CH}" -args "vault://chiller-1.enc" -args "600,32000,320"
 
 call_dag -func AddDependency -args "ROOF_CHILLER" -args "ROOT_SLAB" -args "STRUCTURAL" -args "" -args "240,300,35,15000"

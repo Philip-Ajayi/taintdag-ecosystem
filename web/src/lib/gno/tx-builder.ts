@@ -49,6 +49,14 @@ export function buildAddDependencyCall(
   };
 }
 
+export function buildRemoveDependencyCall(ns: string, childId: string, parentId: string): RealmCallRequest {
+  return {
+    pkgPath: realmPaths(ns).taintdag,
+    funcName: "RemoveDependency",
+    args: [childId, parentId],
+  };
+}
+
 export function buildApproveRootCall(ns: string, nodeId: string): RealmCallRequest {
   return {
     pkgPath: realmPaths(ns).taintdag,
@@ -149,13 +157,5 @@ export function buildResolveDisputeCall(
     pkgPath: realmPaths(ns).taintescrow,
     funcName: "ResolveDispute",
     args: [String(escrowId), String(recipientShareBps), note],
-  };
-}
-
-export function buildRemoveDependencyCall(ns: string, childId: string, parentId: string): RealmCallRequest {
-  return {
-    pkgPath: realmPaths(ns).taintdag,
-    funcName: "RemoveDependency",
-    args: [childId, parentId],
   };
 }
