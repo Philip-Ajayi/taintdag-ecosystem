@@ -151,3 +151,11 @@ export function buildResolveDisputeCall(
     args: [String(escrowId), String(recipientShareBps), note],
   };
 }
+
+export function buildRemoveDependencyCall(ns: string, childId: string, parentId: string): RealmCallRequest {
+  return {
+    pkgPath: realmPaths(ns).taintdag,
+    funcName: "RemoveDependency",
+    args: [childId, parentId],
+  };
+}

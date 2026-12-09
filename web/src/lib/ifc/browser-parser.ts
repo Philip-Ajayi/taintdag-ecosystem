@@ -17,7 +17,6 @@ function encodeStringWithLen(chunks: Uint8Array[], s: string): void {
   chunks.push(lenBuf, utf8);
 }
 
-// Byte-for-byte compatible with gno/p/taintcodec.ComputeParamDigest and Go cli/internal/ifc.ComputeParamDigest.
 export async function computeParamDigestHex(
   discipline: string,
   ifcGuid: string,
@@ -82,9 +81,7 @@ export async function parseScheduleCsvText(content: string, salt = ""): Promise<
       throw new Error(`Row ${i + 1} has fewer than 5 columns.`);
     }
     const discipline = cols[2].toUpperCase() as ParsedWorkElement["discipline"];
-    const params = cols[4]
-      ? cols[4].split("|").map((n) => Number(n.trim()))
-      : [];
+    const params = cols[4] ? cols[4].split("|").map((n) => Number(n.trim())) : [];
     const parentIds = cols[5]
       ? cols[5]
           .split("|")
@@ -182,7 +179,33 @@ export async function parseStepIfcText(content: string, salt = ""): Promise<Pars
     }
   }
 
-  const out: ParsedWorkElement[] = [];
+  const childToParentStep = new Map<string, string[]>();
+  for (const id of entityOrder) {
+    const ent = entityMap.get(id)!;
+    if (ent.type === "IFCRELAGGREGATES") {
+      const fields = splitStepArgs(ent.args);
+      if (fields.length >= 6) {
+        const parentRef = fields[4].trim();
+        for (const childRef of fields[5].match(/#\d+/g) || []) {
+          childToParentStep.set(childRef, [...(childToParentStep.get(childRef) || []), parentRef]);
+        }
+      }
+    }
+    if (ent.type === "IFCRELCONNECTSELEMENTS") {
+      const fields = splitStepArgs(ent.args);
+      if (fields.length >= 7) {
+        const parentRef = fields[5].trim();
+        const childRef = fields[6].trim();
+        if (parentRef && childRef) {
+          childToParentStep.set(childRef, [...(childToParentStep.get(childRef) || []), parentRef]);
+        }
+      }
+    }
+  }
+
+  const stepToNodeId = new Map<string, string>();
+  const prelim: Array<{ stepId: string; el: ParsedWorkElement }> = [];
+
   for (const id of entityOrder) {
     const ent = entityMap.get(id)!;
     const disc = mapIfcDiscipline(ent.type);
@@ -192,22 +215,38 @@ export async function parseStepIfcText(content: string, salt = ""): Promise<Pars
     const ifcGuid = unquoteStep(fields[0]);
     const title = unquoteStep(fields[2]) || `${ent.type}_${id.slice(1)}`;
     const nodeId = title.toUpperCase().replace(/[^A-Z0-9_.-]+/g, "_").slice(0, 64);
+    stepToNodeId.set(id, nodeId);
+
     const props = elemProps.get(id) || {};
     const params = extractVector(ent.type, disc, props);
     const paramDigest = await computeParamDigestHex(disc, ifcGuid, params, salt);
 
-    out.push({
-      nodeId,
-      title,
-      ifcGuid,
-      ifcType: ent.type,
-      discipline: disc,
-      params,
-      paramsCsv: params.join(","),
-      parentIds: [],
-      paramDigest,
+    prelim.push({
+      stepId: id,
+      el: {
+        nodeId,
+        title,
+        ifcGuid,
+        ifcType: ent.type,
+        discipline: disc,
+        params,
+        paramsCsv: params.join(","),
+        parentIds: [],
+        paramDigest,
+      },
     });
   }
+
+  const out: ParsedWorkElement[] = prelim.map(({ stepId, el }) => {
+    const parentIds = Array.from(
+      new Set(
+        (childToParentStep.get(stepId) || [])
+          .map((pStep) => stepToNodeId.get(pStep))
+          .filter((x): x is string => Boolean(x))
+      )
+    );
+    return { ...el, parentIds };
+  });
 
   if (out.length === 0) {
     throw new Error("No supported IFCSLAB/IFCBEAM/IFCCHILLER/IFCELECTRICDISTRIBUTIONBOARD elements found.");

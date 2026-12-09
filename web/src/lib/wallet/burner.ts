@@ -7,6 +7,26 @@ import type { RealmCallRequest, TxReceipt, WalletSession } from "./types";
 
 const STORAGE_KEY = "taintdag_burner_mnemonic_v1";
 
+interface CommitErrorShape {
+  hash?: string;
+  height?: string;
+  check_tx?: { ResponseBase?: { Error?: { message?: string }; Log?: string } };
+  deliver_tx?: { ResponseBase?: { Error?: { message?: string }; Log?: string } };
+}
+
+function assertCommitSucceeded(txResp: unknown): CommitErrorShape {
+  const res = (txResp || {}) as CommitErrorShape;
+  const checkErr = res.check_tx?.ResponseBase?.Error?.message;
+  if (checkErr) {
+    throw new Error(`CheckTx rejected: ${checkErr} (${res.check_tx?.ResponseBase?.Log || ""})`);
+  }
+  const deliverErr = res.deliver_tx?.ResponseBase?.Error?.message;
+  if (deliverErr) {
+    throw new Error(`DeliverTx aborted: ${deliverErr} (${res.deliver_tx?.ResponseBase?.Log || ""})`);
+  }
+  return res;
+}
+
 function getProxiedRpcUrl(network: GnoNetwork): string {
   if (typeof window !== "undefined") {
     return `${window.location.origin}/api/rpc?target=${encodeURIComponent(network.rpcUrl)}`;
@@ -73,7 +93,7 @@ export async function callWithMnemonicWallet(
   const wallet = await GnoWallet.fromMnemonic(session.mnemonic);
   wallet.connect(provider);
 
-  const txResp = await wallet.callMethod(
+  const rawResp = await wallet.callMethod(
     req.pkgPath,
     req.funcName,
     req.args,
@@ -85,9 +105,11 @@ export async function callWithMnemonicWallet(
     }
   );
 
+  const res = assertCommitSucceeded(rawResp);
   return {
-    hash: (txResp as unknown as { hash?: string })?.hash || "tx-committed",
-    rawLog: JSON.stringify(txResp),
+    hash: res.hash || "tx-committed",
+    height: res.height,
+    rawLog: JSON.stringify(rawResp),
   };
 }
 
@@ -104,7 +126,7 @@ export async function transferFromMnemonicWallet(
   const wallet = await GnoWallet.fromMnemonic(session.mnemonic);
   wallet.connect(provider);
 
-  const txResp = await wallet.transfer(
+  const rawResp = await wallet.transfer(
     recipientAddress,
     new Map([["ugnot", amountUgnot]]),
     TransactionEndpoint.BROADCAST_TX_COMMIT,
@@ -114,9 +136,11 @@ export async function transferFromMnemonicWallet(
     }
   );
 
+  const res = assertCommitSucceeded(rawResp);
   return {
-    hash: (txResp as unknown as { hash?: string })?.hash || "transfer-committed",
-    rawLog: JSON.stringify(txResp),
+    hash: res.hash || "transfer-committed",
+    height: res.height,
+    rawLog: JSON.stringify(rawResp),
   };
 }
 

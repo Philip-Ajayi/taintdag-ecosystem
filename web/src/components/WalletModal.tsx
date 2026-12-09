@@ -63,7 +63,10 @@ export function WalletModal({
   const [fundTarget, setFundTarget] = useState("");
   const [fundStatus, setFundStatus] = useState("");
 
-  const hasAdena = typeof window !== "undefined" && Boolean(getAdenaExtension());
+  const [hasAdena, setHasAdena] = React.useState(false);
+  React.useEffect(() => {
+    setHasAdena(Boolean(getAdenaExtension()));
+  }, [open]);
 
   async function runAction(fn: () => Promise<void>) {
     setError("");

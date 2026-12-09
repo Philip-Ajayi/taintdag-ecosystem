@@ -2,14 +2,15 @@
 
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { AlertOctagon, CheckCircle2, FileWarning, Plus, RefreshCw, ShieldAlert } from "lucide-react";
-import type { GnoNetwork } from "@/lib/config/networks";
+import { AlertOctagon, CheckCircle2, FileWarning, Plus, RefreshCw, ShieldAlert, Unlink } from "lucide-react";
+import { realmPaths, type GnoNetwork } from "@/lib/config/networks";
 import { detectLazyTaint, type HoldDossierView, type WorkNodeView } from "@/lib/gno/codecs";
 import {
   buildAddDependencyCall,
   buildApproveRootCall,
   buildPublishAddendumCall,
   buildRegisterNodeCall,
+  buildRemoveDependencyCall,
   buildResolveHoldCall,
   buildVerifyAndAdvanceCall,
 } from "@/lib/gno/tx-builder";
@@ -43,13 +44,16 @@ export function NodeInspector({
   const [busy, setBusy] = useState(false);
   const [actionErr, setActionErr] = useState("");
 
-  // Create Node & Link Edge form states
   const [newNodeId, setNewNodeId] = useState("BEAM_B14");
   const [newTitle, setNewTitle] = useState("Transfer Girder B14");
   const [newDisc, setNewDisc] = useState("STRUCTURAL");
   const [newGuid, setNewGuid] = useState("3X9Pq$m1K44211");
+  const [newLeadPE, setNewLeadPE] = useState("");
+  const [newSubAddr, setNewSubAddr] = useState("g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj");
   const [newParamsCsv, setNewParamsCsv] = useState("350,1200,200,40");
+
   const [edgeParentId, setEdgeParentId] = useState("");
+  const [edgeAdapter, setEdgeAdapter] = useState("");
   const [edgeDemandCsv, setEdgeDemandCsv] = useState("240,300,35,15000");
 
   useEffect(() => {
@@ -59,11 +63,18 @@ export function NodeInspector({
     }
   }, [selectedNode]);
 
+  useEffect(() => {
+    if (signerAddress && !newLeadPE) {
+      setNewLeadPE(signerAddress);
+    }
+  }, [signerAddress, newLeadPE]);
+
   const nodeMap = new Map(allNodes.map((n) => [n.id, n]));
   const lazyIssues = selectedNode ? detectLazyTaint(selectedNode, nodeMap) : [];
   const activeDossier = selectedNode
     ? dossiers.find((d) => d.dossierId === selectedNode.activeDossierId)
     : undefined;
+  const paths = realmPaths(namespace);
 
   async function runTx(builder: () => Promise<RealmCallRequest> | RealmCallRequest) {
     setActionErr("");
@@ -134,6 +145,20 @@ export function NodeInspector({
             />
             <div className="grid grid-cols-2 gap-2">
               <input
+                value={newLeadPE}
+                onChange={(e) => setNewLeadPE(e.target.value)}
+                placeholder="Lead PE g1 address"
+                className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
+              />
+              <input
+                value={newSubAddr}
+                onChange={(e) => setNewSubAddr(e.target.value)}
+                placeholder="Subcontractor g1 address"
+                className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
                 value={newGuid}
                 onChange={(e) => setNewGuid(e.target.value)}
                 placeholder="IFC GlobalId"
@@ -160,8 +185,8 @@ export function NodeInspector({
                     title: newTitle.trim(),
                     discipline: newDisc,
                     ifcGuid: newGuid.trim(),
-                    leadPE: signerAddress!,
-                    subcontractor: signerAddress!,
+                    leadPE: (newLeadPE || signerAddress!).trim(),
+                    subcontractor: (newSubAddr || signerAddress!).trim(),
                     paramDigest: digest,
                     sealedVaultUri: "",
                     paramsCsv: newParamsCsv.trim(),
@@ -193,6 +218,15 @@ export function NodeInspector({
                     </option>
                   ))}
               </select>
+              <select
+                value={edgeAdapter}
+                onChange={(e) => setEdgeAdapter(e.target.value)}
+                className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              >
+                <option value="">Direct /p/taintmath evaluation (no adapter realm)</option>
+                <option value={paths.structuralAdapter}>Require Structural Adapter Realm</option>
+                <option value={paths.mepAdapter}>Require MEP Adapter Realm</option>
+              </select>
               <input
                 value={edgeDemandCsv}
                 onChange={(e) => setEdgeDemandCsv(e.target.value)}
@@ -208,7 +242,7 @@ export function NodeInspector({
                       childId: selectedNode.id,
                       parentId: p.id,
                       edgeDiscipline: p.discipline,
-                      requiredAdapter: "",
+                      requiredAdapter: edgeAdapter,
                       demandParamsCsv: edgeDemandCsv.trim(),
                     });
                   })
@@ -277,7 +311,6 @@ export function NodeInspector({
             <p className="text-xs text-slate-400">{selectedNode.title}</p>
           </div>
 
-          {/* Client-side lazy taint detector */}
           {lazyIssues.length > 0 && (
             <div className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-3">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
@@ -291,7 +324,6 @@ export function NodeInspector({
             </div>
           )}
 
-          {/* Active Change Order Hold Dossier */}
           {activeDossier && (
             <div className="rounded-xl border border-red-500/40 bg-red-950/30 p-3">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-red-300">
@@ -332,11 +364,39 @@ export function NodeInspector({
                 {selectedNode.cumulativePrimary} / {selectedNode.cumulativeSecondary}
               </p>
             </div>
+            <div>
+              <span className="text-slate-500">Lead PE</span>
+              <p className="truncate font-mono text-slate-300">{selectedNode.leadPE}</p>
+            </div>
+            <div>
+              <span className="text-slate-500">Subcontractor</span>
+              <p className="truncate font-mono text-slate-300">{selectedNode.subcontractor}</p>
+            </div>
             <div className="col-span-2">
               <span className="text-slate-500">SHA-256 ParamDigest</span>
               <p className="truncate font-mono text-slate-300">{selectedNode.paramDigest}</p>
             </div>
           </div>
+
+          {selectedNode.parents.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
+              <span className="block text-[11px] font-semibold text-slate-300">Upstream Edges</span>
+              {selectedNode.parents.map((edge) => (
+                <div key={edge.parentId} className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-mono text-slate-300">
+                    {edge.parentId} (e{edge.pinnedEpoch}, used={edge.accountedPrimary})
+                  </span>
+                  <button
+                    disabled={busy || !signerAddress}
+                    onClick={() => runTx(() => buildRemoveDependencyCall(namespace, selectedNode.id, edge.parentId))}
+                    className="inline-flex items-center gap-1 rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300 hover:border-red-400 hover:text-red-300 disabled:opacity-40"
+                  >
+                    <Unlink className="h-3 w-3" /> Detach
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {selectedNode.parents.length === 0 ? (
             <button

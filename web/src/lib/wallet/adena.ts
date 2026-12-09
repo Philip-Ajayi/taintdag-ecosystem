@@ -83,8 +83,8 @@ export async function callWithAdena(
         },
       },
     ],
-    gasFee: 100000,
-    gasWanted: 4000000,
+    gasFee: 1,
+    gasWanted: 3000000,
     memo: `TaintDAG:${req.funcName}`,
   });
 
