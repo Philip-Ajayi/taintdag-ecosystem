@@ -4,12 +4,13 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"io"
 	"strconv"
 )
 
 // ComputeParamDigest produces a canonical SHA-256 commitment over a discipline tag, IFC GlobalId,
-// fixed-point parameter vector, and optional salt. Every variable-length field is length-prefixed
-// with big-endian uint32 so boundary shifts across inputs cannot collide.
+// fixed-point parameter vector, and optional salt. Length-prefixing every variable field with a
+// big-endian uint32 prevents boundary-shift collisions across adjacent fields.
 func ComputeParamDigest(discipline, ifcGUID string, params []int64, salt string) string {
 	h := sha256.New()
 
@@ -31,13 +32,12 @@ func ComputeParamDigest(discipline, ifcGUID string, params []int64, salt string)
 	return hex.EncodeToString(sum)
 }
 
-// VerifyParamDigest verifies that a 64-char hex digest matches the canonical commitment.
+// VerifyParamDigest checks a 64-character hex digest against the canonical parameter commitment.
 func VerifyParamDigest(expectedHex, discipline, ifcGUID string, params []int64, salt string) bool {
 	if len(expectedHex) != 64 {
 		return false
 	}
 	actual := ComputeParamDigest(discipline, ifcGUID, params, salt)
-	// Constant-time byte comparison avoids side-channel leakage patterns even in off-chain reuse.
 	var diff byte
 	for i := 0; i < 64; i++ {
 		diff |= actual[i] ^ expectedHex[i]
@@ -45,7 +45,7 @@ func VerifyParamDigest(expectedHex, discipline, ifcGUID string, params []int64, 
 	return diff == 0
 }
 
-// PadUint64 encodes an integer into a 20-digit zero-padded decimal string for lexicographic AVL ordering.
+// PadUint64 formats an unsigned integer into a 20-digit zero-padded string for AVL key ordering.
 func PadUint64(v uint64) string {
 	s := strconv.FormatUint(v, 10)
 	if len(s) >= 20 {
@@ -55,9 +55,9 @@ func PadUint64(v uint64) string {
 	return zeros[:20-len(s)] + s
 }
 
-func writeStringWithLen(h interface{ Write([]byte) (int, error) }, s string) {
+func writeStringWithLen(w io.Writer, s string) {
 	var lenBuf [4]byte
 	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(s)))
-	h.Write(lenBuf[:])
-	h.Write([]byte(s))
+	_, _ = w.Write(lenBuf[:])
+	_, _ = w.Write([]byte(s))
 }
