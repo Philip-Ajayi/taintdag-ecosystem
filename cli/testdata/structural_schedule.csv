@@ -1,0 +1,5 @@
+node_id,title,discipline,ifc_guid,supply_params,parent_id,edge_discipline,demand_params
+ROOT_SLAB,Level 40 Roof Transfer Slab,STRUCTURAL,2O2Fr$t4X79901,350;1200;200;40,,,
+MAIN_SWG,Main 480V Penthouse Switchgear,ELECTRICAL,2O2Fr$t4X79902,800;65;480;300,,,
+CHILLER_P1,Magnetic Bearing Chiller P1,MEP,2O2Fr$t4X79904,1000;45000;500,ROOT_SLAB,STRUCTURAL,180;300;35;15000
+CHILLER_P1,Magnetic Bearing Chiller P1,MEP,2O2Fr$t4X79904,1000;45000;500,MAIN_SWG,ELECTRICAL,300;40;480;200
