@@ -58,11 +58,9 @@ func TestEndToEndMultiTradeLazyInvalidationAndVerification(cur realm, t *testing
 	uassert.Equal(t, int64(360), nodes.Get("ROOT_SLAB").(*WorkNode).CumulativePrimary)
 	uassert.Equal(t, int64(375), nodes.Get("MAIN_SWG").(*WorkNode).CumulativePrimary)
 
-	// Re-verifying must be idempotent.
 	uassert.Equal(t, StatusApproved, VerifyAndAdvance(cross(cur), "ROOF_CHILLER", false, true))
 	uassert.Equal(t, int64(360), nodes.Get("ROOT_SLAB").(*WorkNode).CumulativePrimary)
 
-	// Upstream O(1) addendum reduces slab thickness from 350mm to 280mm.
 	testing.SetRealm(testing.NewUserRealm(structPE))
 	newEpoch := PublishUpstreamAddendum(cross(cur), "ROOT_SLAB", sampleDigC, "", "280,1200,200,40")
 	uassert.Equal(t, uint64(2), newEpoch)
@@ -75,7 +73,13 @@ func TestEndToEndMultiTradeLazyInvalidationAndVerification(cur realm, t *testing
 	uassert.True(t, strings.Contains(chiller.HoldReason, "STALE_ANCESTOR:ROOT_SLAB@epoch=2"))
 	uassert.Equal(t, uint64(1), chiller.ActiveDossierID)
 
+	// Re-verifying while dossier #1 is unresolved must abort; LeadPE resolves dossier #1 first.
 	testing.SetRealm(testing.NewUserRealm(mepPE))
+	uassert.AbortsContains(t, cur, "resolve active hold dossier", func() {
+		VerifyAndAdvance(cross(cur), "ROOF_CHILLER", true, true)
+	})
+	ResolveChangeOrderHold(cross(cur), 1, "Acknowledge epoch 2 for bearing re-evaluation")
+
 	status2 := VerifyAndAdvance(cross(cur), "ROOF_CHILLER", true, true)
 	uassert.Equal(t, StatusChangeOrderHold, status2)
 	d2 := dossiers.Get(taintcodec.PadUint64(2)).(*HoldDossier)

@@ -121,6 +121,9 @@ func TestMultiAdapterAttestationWithoutDeadlock(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewCodeRealm(mAdapter))
 	SubmitEdgeAttestation(cross(cur), "AHU", "HDR", 1, sampleDigB, "Hydronic head check stamped")
 
+	testing.SetRealm(testing.NewUserRealm(mepPE))
+	ResolveChangeOrderHold(cross(cur), 1, "Adapter attestations posted for structural and MEP edges")
+
 	testing.SetRealm(testing.NewUserRealm(hvacSub))
 	uassert.Equal(t, StatusApproved, VerifyAndAdvance(cross(cur), "AHU", false, true))
 }

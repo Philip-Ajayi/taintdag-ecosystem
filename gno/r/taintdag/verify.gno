@@ -210,6 +210,9 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 	if len(target.Parents) == 0 {
 		panic("taintdag: root node must use ApproveRootNode")
 	}
+	if target.Status == StatusChangeOrderHold {
+		panic("taintdag: resolve active hold dossier before re-verifying")
+	}
 
 	callerAddr := cur.Previous().Address()
 	if ackNewEpochs && callerAddr != target.LeadPE && callerAddr != coordinator {
@@ -427,8 +430,7 @@ func isAuthorizedVerifier(cur realm, target *WorkNode) bool {
 		return addr == target.Subcontractor || addr == target.LeadPE || addr == coordinator
 	}
 	callerPkg := cur.Previous().PkgPath()
-	if callerPkg == "" || !IsAdapterAuthorized(callerPkg) {
-		return false
+	if callerPkg == "" || !IsAdapterAuthorized(callerPkg) {		return false
 	}
 	for i := 0; i < len(target.Parents); i++ {
 		if target.Parents[i].RequiredAdapter == callerPkg {

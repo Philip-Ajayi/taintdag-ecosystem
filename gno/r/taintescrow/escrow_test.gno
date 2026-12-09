@@ -46,9 +46,11 @@ func setupDagWithNodes(cur realm) {
 }
 
 func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) {
+	escrowRealmAddr := cur.Address()
 	resetEscrowState()
 	setupDagWithNodes(cur)
 
+	testing.IssueCoins(escrowRealmAddr, chain.Coins{chain.NewCoin(DenomUgnot, 5000000)})
 	testing.SetRealm(testing.NewUserRealm(ownerAddr))
 	testing.SetOriginSend(chain.Coins{chain.NewCoin(DenomUgnot, 5000000)})
 	eid := CreateDrawEscrow(cross(cur), "ESC_BEAM", arbiter, 500)
@@ -68,13 +70,15 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 
 	ReleaseApprovedDraw(cross(cur), eid)
 	uassert.Equal(t, int64(0), totalLocked)
-	subCoins := banker.NewBanker(banker.BankerTypeReadonly, cur).GetCoins(subAddr)
-	uassert.Equal(t, int64(5000000), subCoins.AmountOf(DenomUgnot))
+
+	ro := banker.NewReadonlyBanker()
+	uassert.Equal(t, int64(5000000), ro.GetCoin(subAddr, DenomUgnot))
 
 	testing.SetRealm(testing.NewUserRealm(leadPE))
 	taintdag.PublishUpstreamAddendum(cross(cur), "ESC_SLAB", strings.Repeat("e", 64), "", "250,1200,200,40")
 	taintdag.ApproveRootNode(cross(cur), "ESC_SLAB")
 
+	testing.IssueCoins(escrowRealmAddr, chain.Coins{chain.NewCoin(DenomUgnot, 1000000)})
 	testing.SetRealm(testing.NewUserRealm(ownerAddr))
 	testing.SetOriginSend(chain.Coins{chain.NewCoin(DenomUgnot, 1000000)})
 	eid2 := CreateDrawEscrow(cross(cur), "ESC_BEAM", arbiter, 500)
@@ -83,7 +87,6 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 	testing.SetRealm(testing.NewUserRealm(subAddr))
 	uassert.Equal(t, taintdag.StatusChangeOrderHold, taintdag.VerifyAndAdvance(cross(cur), "ESC_BEAM", false, true))
 
-	// Unrelated stranger cannot escalate disputes even during CHANGE_ORDER_HOLD.
 	testing.SetRealm(testing.NewUserRealm(stranger))
 	uassert.AbortsContains(t, cur, "authorized project party", func() {
 		FlagHoldDispute(cross(cur), eid2, "Spam")
@@ -96,7 +99,6 @@ func TestEscrowBlockedUntilApprovedAndArbitratedOnHold(cur realm, t *testing.T) 
 	ResolveDispute(cross(cur), eid2, 6000, "60% fabrication incurred before addendum")
 	uassert.Equal(t, int64(0), totalLocked)
 
-	ro := banker.NewBanker(banker.BankerTypeReadonly, cur)
-	uassert.Equal(t, int64(5600000), ro.GetCoins(subAddr).AmountOf(DenomUgnot))
-	uassert.Equal(t, int64(400000), ro.GetCoins(ownerAddr).AmountOf(DenomUgnot))
+	uassert.Equal(t, int64(5600000), ro.GetCoin(subAddr, DenomUgnot))
+	uassert.Equal(t, int64(400000), ro.GetCoin(ownerAddr, DenomUgnot))
 }
