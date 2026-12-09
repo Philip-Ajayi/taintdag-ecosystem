@@ -19,8 +19,6 @@ type stagedEdgeCommit struct {
 	Parent         *WorkNode
 }
 
-// ApproveRootNode explicitly certifies a root work package (0 parents) by its assigned LeadPE or Coordinator.
-// Root packages must be APPROVED before downstream assemblies can clear upward verification.
 func ApproveRootNode(cur realm, nodeID string) string {
 	assertCurrent(cur)
 	raw := nodes.Get(nodeID)
@@ -71,12 +69,15 @@ func PublishUpstreamAddendum(
 	if len(newVaultURI) > 256 {
 		panic("taintdag: vault URI exceeds 256 bytes")
 	}
-	newParams := parseParamsOrPanic(newParamsCSV)
+	newParams, okCSV := taintcodec.ParseInt64CSV(newParamsCSV)
+	if !okCSV {
+		panic("taintdag: malformed newParamsCSV")
+	}
 	validateSupplyVector(node.Discipline, newParams)
 
 	node.ParamDigest = strings.ToLower(newParamDigest)
 	node.SealedVaultURI = newVaultURI
-	node.Params = newParams
+	node.Params = cloneInt64Slice(newParams)
 	node.SpecEpoch++
 	node.LastHeight = currentHeight()
 	if node.Status == StatusApproved {
@@ -106,6 +107,10 @@ func UpdateEdgeDemand(cur realm, nodeID, parentID, newDemandCSV, newDigest strin
 	if len(newDigest) != 64 {
 		panic("taintdag: paramDigest must be 64-char sha256 hex")
 	}
+	newDemand, okCSV := taintcodec.ParseInt64CSV(newDemandCSV)
+	if !okCSV {
+		panic("taintdag: malformed newDemandCSV")
+	}
 
 	foundIdx := -1
 	for i := 0; i < len(node.Parents); i++ {
@@ -118,9 +123,8 @@ func UpdateEdgeDemand(cur realm, nodeID, parentID, newDemandCSV, newDigest strin
 		panic("taintdag: edge not found on node")
 	}
 
-	newDemand := parseParamsOrPanic(newDemandCSV)
 	validateDemandVector(node.Parents[foundIdx].EdgeDiscipline, newDemand)
-	node.Parents[foundIdx].DemandParams = newDemand
+	node.Parents[foundIdx].DemandParams = cloneInt64Slice(newDemand)
 	node.ParamDigest = strings.ToLower(newDigest)
 	node.SpecEpoch++
 	node.LastHeight = currentHeight()
@@ -133,10 +137,6 @@ func UpdateEdgeDemand(cur realm, nodeID, parentID, newDemandCSV, newDigest strin
 	return node.SpecEpoch
 }
 
-
-// SubmitEdgeAttestation records an authoritative interrealm certification from a registered adapter realm.
-// Decoupling adapter attestation from VerifyAndAdvance allows a single node to require distinct adapters
-// across Structural, MEP, and Electrical parents without hitting a single-caller PkgPath deadlock.
 func SubmitEdgeAttestation(
 	cur realm,
 	nodeID string,
@@ -196,9 +196,6 @@ func SubmitEdgeAttestation(
 	)
 }
 
-// VerifyAndAdvance performs bounded upward BFS across the entire ancestor cone with strict authorization,
-// idempotent cumulative load conservation, adapter-attestation checking, and atomic commit semantics.
-// No edge PinnedEpoch or parent CumulativePrimary/Secondary value is mutated if any check fails.
 func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFail bool) string {
 	assertCurrent(cur)
 	raw := nodes.Get(nodeID)
@@ -210,19 +207,15 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 	if !isAuthorizedVerifier(cur, target) {
 		panic("taintdag: caller is not authorized to verify this work package")
 	}
-
 	if len(target.Parents) == 0 {
 		panic("taintdag: root node must use ApproveRootNode")
 	}
 
-	// Only LeadPE or Coordinator may acknowledge shifted upstream specification epochs.
 	callerAddr := cur.Previous().Address()
 	if ackNewEpochs && callerAddr != target.LeadPE && callerAddr != coordinator {
 		panic("taintdag: only LeadPE or coordinator may acknowledge new upstream epochs")
 	}
 
-	// Stage parent cumulative adjustments by parent ID in case a diamond DAG path visits the same
-	// parent across multiple edges in the cone; never mutate realm objects during read validation.
 	parentUsedPrimary := make(map[string]int64)
 	parentUsedSecondary := make(map[string]int64)
 	stagedCommits := make([]stagedEdgeCommit, 0, len(target.Parents))
@@ -257,7 +250,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 			}
 			parent := pRaw.(*WorkNode)
 
-			// 1. Every upstream parent (including roots) must hold APPROVED status before descendants advance.
 			if parent.Status != StatusApproved {
 				return failOrOpenHold(
 					target,
@@ -269,7 +261,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 				)
 			}
 
-			// 2. Check transitive SpecEpoch freshness.
 			resolvedEpoch := edge.PinnedEpoch
 			if parent.SpecEpoch != edge.PinnedEpoch {
 				if currID == nodeID && ackNewEpochs {
@@ -286,7 +277,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 				}
 			}
 
-			// 3. Check external adapter realm attestation when pinned to this edge.
 			if edge.RequiredAdapter != "" {
 				attRaw := attestations.Get(attestationKey(currID, parent.ID))
 				if attRaw == nil {
@@ -314,7 +304,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 				}
 			}
 
-			// 4. Compute idempotent prior consumption on parent excluding this edge's previous allocation.
 			if _, exists := parentUsedPrimary[parent.ID]; !exists {
 				parentUsedPrimary[parent.ID] = parent.CumulativePrimary
 				parentUsedSecondary[parent.ID] = parent.CumulativeSecondary
@@ -328,7 +317,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 				priorSec = 0
 			}
 
-			// 5. Evaluate deterministic fixed-point engineering constraint.
 			res := taintmath.EvaluateEdge(edge.EdgeDiscipline, parent.Params, edge.DemandParams, priorPrim, priorSec)
 			if !res.Pass {
 				return failOrOpenHold(
@@ -341,7 +329,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 				)
 			}
 
-			// 6. Stage cumulative delta for direct target edges so retries remain idempotent.
 			if currID == nodeID {
 				newPrim, newSec, okContrib := taintmath.PrimaryContribution(edge.EdgeDiscipline, edge.DemandParams)
 				if !okContrib {
@@ -370,7 +357,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 		}
 	}
 
-	// All cone checks passed; commit staged edge pinning and parent cumulative load allocations atomically.
 	for i := 0; i < len(stagedCommits); i++ {
 		st := stagedCommits[i]
 		target.Parents[st.EdgeIndex].PinnedEpoch = st.NewPinnedEpoch
@@ -396,7 +382,6 @@ func VerifyAndAdvance(cur realm, nodeID string, ackNewEpochs bool, forceHoldOnFa
 	return target.Status
 }
 
-// ResolveChangeOrderHold clears an open hold dossier after off-chain/arbitration resolution and resets node to DRAFT.
 func ResolveChangeOrderHold(cur realm, dossierID uint64, resolutionNote string) {
 	assertCurrent(cur)
 	key := taintcodec.PadUint64(dossierID)
@@ -500,7 +485,6 @@ func attestationKey(nodeID, parentID string) string {
 	return nodeID + "\x00" + parentID
 }
 
-// GetNodeStatus exposes read-only package status for cross-realm settlement gates (e.g. r/taintescrow).
 func GetNodeStatus(nodeID string) string {
 	raw := nodes.Get(nodeID)
 	if raw == nil {
@@ -509,7 +493,6 @@ func GetNodeStatus(nodeID string) string {
 	return raw.(*WorkNode).Status
 }
 
-// GetNodeParties exposes read-only node roles and status without returning mutable realm pointers.
 func GetNodeParties(nodeID string) (status string, leadPE address, subcontractor address, activeDossier uint64, ok bool) {
 	raw := nodes.Get(nodeID)
 	if raw == nil {

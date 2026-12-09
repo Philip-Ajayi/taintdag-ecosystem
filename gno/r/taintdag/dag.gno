@@ -22,12 +22,13 @@ func validateNodeID(id string) {
 	}
 }
 
-func parseParamsOrPanic(csv string) []int64 {
-	vals, ok := taintcodec.ParseInt64CSV(csv)
-	if !ok {
-		panic("taintdag: invalid comma-separated int64 parameter vector")
+func cloneInt64Slice(in []int64) []int64 {
+	if len(in) == 0 {
+		return nil
 	}
-	return vals
+	out := make([]int64, len(in))
+	copy(out, in)
+	return out
 }
 
 func validateSupplyVector(discipline string, params []int64) {
@@ -54,7 +55,7 @@ func validateSupplyVector(discipline string, params []int64) {
 			panic("taintdag: invalid electrical supply parameters")
 		}
 	case taintmath.DisciplineDigestOnly:
-		// DigestOnly permits sealed parameter vectors off-chain while anchoring their hash commitment on-chain.
+		// Sealed off-chain vectors anchor their hash commitment via ParamDigest.
 	default:
 		panic("taintdag: unsupported discipline")
 	}
@@ -85,13 +86,12 @@ func validateDemandVector(edgeDiscipline string, demand []int64) {
 			panic("taintdag: invalid electrical edge demand parameters")
 		}
 	case taintmath.DisciplineDigestOnly:
-		// Sealed edge demand evaluated via attested ParamDigest off-chain.
+		// Sealed edge checks rely on requiredAdapter attestation.
 	default:
 		panic("taintdag: unsupported edge discipline")
 	}
 }
 
-// RegisterNode creates a new work package in the project DAG using MsgCall-compatible CSV parameters.
 func RegisterNode(
 	cur realm,
 	nodeID string,
@@ -124,7 +124,10 @@ func RegisterNode(
 	if !taintmath.IsSupportedDiscipline(discipline) {
 		panic("taintdag: unsupported discipline")
 	}
-	params := parseParamsOrPanic(paramsCSV)
+	params, okCSV := taintcodec.ParseInt64CSV(paramsCSV)
+	if !okCSV {
+		panic("taintdag: malformed paramsCSV")
+	}
 	validateSupplyVector(discipline, params)
 
 	node := &WorkNode{
@@ -140,7 +143,7 @@ func RegisterNode(
 		LastHeight:     currentHeight(),
 		Status:         StatusDraft,
 		HoldReason:     "NONE",
-		Params:         params,
+		Params:         cloneInt64Slice(params),
 	}
 	nodes.Set(nodeID, node)
 	childrenIndex.Set(nodeID, []string{})
@@ -155,15 +158,13 @@ func RegisterNode(
 	return node.SpecEpoch
 }
 
-// AddDependency links parentID -> childID while rejecting cycles, duplicate edges,
-// unauthorized adapters, and topology additions that push any downstream node past cone limits.
 func AddDependency(
 	cur realm,
 	childID string,
 	parentID string,
 	edgeDiscipline string,
 	requiredAdapter string,
-	demandParamsCSV string,
+	demandCSV string,
 ) {
 	requireCoordinator(cur)
 	if childID == parentID {
@@ -190,14 +191,19 @@ func AddDependency(
 	if edgeDiscipline != taintmath.DisciplineDigestOnly && parent.Discipline != edgeDiscipline {
 		panic("taintdag: edgeDiscipline must match parent node supply discipline unless DIGEST_ONLY")
 	}
-	demandParams := parseParamsOrPanic(demandParamsCSV)
+	demandParams, okCSV := taintcodec.ParseInt64CSV(demandCSV)
+	if !okCSV {
+		panic("taintdag: malformed demandCSV")
+	}
 	validateDemandVector(edgeDiscipline, demandParams)
 
 	reqAdapter := strings.TrimSpace(requiredAdapter)
+	if edgeDiscipline == taintmath.DisciplineDigestOnly && reqAdapter == "" {
+		panic("taintdag: DIGEST_ONLY edge requires an authorized adapter PkgPath")
+	}
 	if reqAdapter != "" && !IsAdapterAuthorized(reqAdapter) {
 		panic("taintdag: required adapter realm is not authorized")
 	}
-
 	if reachesAncestor(parentID, childID) {
 		panic("taintdag: cycle detected in dependency graph")
 	}
@@ -223,7 +229,7 @@ func AddDependency(
 		EdgeDiscipline:  edgeDiscipline,
 		PinnedEpoch:     parent.SpecEpoch,
 		RequiredAdapter: reqAdapter,
-		DemandParams:    demandParams,
+		DemandParams:    cloneInt64Slice(demandParams),
 	}
 	child.Parents = append(child.Parents, edge)
 	if child.Status == StatusApproved {
@@ -240,6 +246,73 @@ func AddDependency(
 		"child_id", childID,
 		"edge_discipline", edgeDiscipline,
 		"pinned_epoch", strconv.FormatUint(parent.SpecEpoch, 10),
+	)
+}
+
+// RemoveDependency detaches an edge, releases any cumulative parent capacity held by that edge,
+// clears obsolete adapter attestations, and drops child back to DRAFT for re-verification.
+func RemoveDependency(cur realm, childID string, parentID string) {
+	assertCurrent(cur)
+	cRaw := nodes.Get(childID)
+	pRaw := nodes.Get(parentID)
+	if cRaw == nil || pRaw == nil {
+		panic("taintdag: parent or child node not found")
+	}
+	child := cRaw.(*WorkNode)
+	parent := pRaw.(*WorkNode)
+
+	caller := cur.Previous().Address()
+	if caller != coordinator && caller != child.LeadPE {
+		panic("taintdag: only coordinator or child LeadPE can remove dependency")
+	}
+
+	edgeIdx := -1
+	for i := 0; i < len(child.Parents); i++ {
+		if child.Parents[i].ParentID == parentID {
+			edgeIdx = i
+			break
+		}
+	}
+	if edgeIdx < 0 {
+		panic("taintdag: edge does not exist")
+	}
+
+	removed := child.Parents[edgeIdx]
+	parent.CumulativePrimary -= removed.AccountedPrimary
+	parent.CumulativeSecondary -= removed.AccountedSecondary
+	if parent.CumulativePrimary < 0 {
+		parent.CumulativePrimary = 0
+	}
+	if parent.CumulativeSecondary < 0 {
+		parent.CumulativeSecondary = 0
+	}
+	nodes.Set(parentID, parent)
+
+	child.Parents = append(child.Parents[:edgeIdx], child.Parents[edgeIdx+1:]...)
+	if child.Status != StatusDraft {
+		child.Status = StatusDraft
+		child.HoldReason = "DEPENDENCY_REMOVED"
+	}
+	child.LastHeight = currentHeight()
+	nodes.Set(childID, child)
+
+	if rawKids := childrenIndex.Get(parentID); rawKids != nil {
+		kids := rawKids.([]string)
+		filtered := make([]string, 0, len(kids))
+		for i := 0; i < len(kids); i++ {
+			if kids[i] != childID {
+				filtered = append(filtered, kids[i])
+			}
+		}
+		childrenIndex.Set(parentID, filtered)
+	}
+	attestations.Remove(attestationKey(childID, parentID))
+	recordHistory(childID, child.SpecEpoch, "DEPENDENCY_REMOVED", "Detached parent "+parentID)
+
+	chain.Emit(EventDependencyRemoved,
+		"parent_id", parentID,
+		"child_id", childID,
+		"released_primary", strconv.FormatInt(removed.AccountedPrimary, 10),
 	)
 }
 

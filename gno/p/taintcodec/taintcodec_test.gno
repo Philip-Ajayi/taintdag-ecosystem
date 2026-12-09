@@ -21,13 +21,12 @@ func TestParamDigestDeterminismAndPrefixSafety(t *testing.T) {
 	uassert.False(t, VerifyParamDigest("invalid", "STRUCTURAL", "2O2Fr$t4X799", []int64{320, 1200, 200, 40}, "saltA"))
 }
 
-func TestParseAndFormatInt64CSV(t *testing.T) {
-	parsed, ok := ParseInt64CSV("350, 1200, 200, 40")
+func TestParseInt64CSV(t *testing.T) {
+	vals, ok := ParseInt64CSV("350, 1200, 200, 40")
 	uassert.True(t, ok)
-	uassert.Equal(t, 4, len(parsed))
-	uassert.Equal(t, int64(350), parsed[0])
-	uassert.Equal(t, int64(40), parsed[3])
-	uassert.Equal(t, "350,1200,200,40", FormatInt64CSV(parsed))
+	uassert.Equal(t, 4, len(vals))
+	uassert.Equal(t, int64(350), vals[0])
+	uassert.Equal(t, int64(40), vals[3])
 
 	empty, okEmpty := ParseInt64CSV("")
 	uassert.True(t, okEmpty)
@@ -36,8 +35,8 @@ func TestParseAndFormatInt64CSV(t *testing.T) {
 	_, badTrailing := ParseInt64CSV("10,20,")
 	uassert.False(t, badTrailing)
 
-	_, badAlpha := ParseInt64CSV("10,bad,30")
-	uassert.False(t, badAlpha)
+	_, badToken := ParseInt64CSV("10,abc,30")
+	uassert.False(t, badToken)
 }
 
 func TestPadUint64LexOrder(t *testing.T) {

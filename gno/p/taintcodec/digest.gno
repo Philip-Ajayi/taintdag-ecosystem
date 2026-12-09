@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+const MaxCSVParams = 16
+
 // ComputeParamDigest produces a canonical SHA-256 commitment over a discipline tag, IFC GlobalId,
 // fixed-point parameter vector, and optional salt. Length-prefixing every variable field with a
 // big-endian uint32 prevents boundary-shift collisions across adjacent fields.
@@ -46,44 +48,30 @@ func VerifyParamDigest(expectedHex, discipline, ifcGUID string, params []int64, 
 	return diff == 0
 }
 
-// ParseInt64CSV decodes comma-separated fixed-point integers passed over Gno MsgCall string args.
+// ParseInt64CSV decodes a comma-separated list of signed 64-bit integers for MsgCall compatibility.
+// Empty strings return an empty slice cleanly for DIGEST_ONLY sealed packages.
 func ParseInt64CSV(raw string) ([]int64, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return nil, true
+		return []int64{}, true
 	}
 	parts := strings.Split(trimmed, ",")
-	if len(parts) > 32 {
+	if len(parts) > MaxCSVParams {
 		return nil, false
 	}
 	out := make([]int64, len(parts))
 	for i := 0; i < len(parts); i++ {
-		token := strings.TrimSpace(parts[i])
-		if token == "" {
+		item := strings.TrimSpace(parts[i])
+		if item == "" {
 			return nil, false
 		}
-		v, err := strconv.ParseInt(token, 10, 64)
+		v, err := strconv.ParseInt(item, 10, 64)
 		if err != nil {
 			return nil, false
 		}
 		out[i] = v
 	}
 	return out, true
-}
-
-// FormatInt64CSV serializes a slice of int64 values into canonical comma-separated form.
-func FormatInt64CSV(vals []int64) string {
-	if len(vals) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for i := 0; i < len(vals); i++ {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(strconv.FormatInt(vals[i], 10))
-	}
-	return b.String()
 }
 
 // PadUint64 formats an unsigned integer into a 20-digit zero-padded string for AVL key ordering.

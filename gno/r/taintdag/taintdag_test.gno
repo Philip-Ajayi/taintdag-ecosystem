@@ -12,14 +12,14 @@ import (
 )
 
 var (
-	coordAddr   = testutils.TestAddress("coordinator")
-	structPE    = testutils.TestAddress("struct-pe")
-	mepPE       = testutils.TestAddress("mep-pe")
-	steelSub    = testutils.TestAddress("steel-sub")
-	hvacSub     = testutils.TestAddress("hvac-sub")
-	sampleDig   = strings.Repeat("a", 64)
-	sampleDigB  = strings.Repeat("b", 64)
-	sampleDigC  = strings.Repeat("c", 64)
+	coordAddr  = testutils.TestAddress("coordinator")
+	structPE   = testutils.TestAddress("struct-pe")
+	mepPE      = testutils.TestAddress("mep-pe")
+	steelSub   = testutils.TestAddress("steel-sub")
+	hvacSub    = testutils.TestAddress("hvac-sub")
+	sampleDig  = strings.Repeat("a", 64)
+	sampleDigB = strings.Repeat("b", 64)
+	sampleDigC = strings.Repeat("c", 64)
 )
 
 func resetRealmState(coord address) {
@@ -40,45 +40,34 @@ func TestEndToEndMultiTradeLazyInvalidationAndVerification(cur realm, t *testing
 	resetRealmState(coordAddr)
 	testing.SetRealm(testing.NewUserRealm(coordAddr))
 
-	slabSupply := "350,1200,200,40" // 350mm, 1200kN shear, 200kN dead, 40MPa
-	swgSupply := "800,65,480,300"   // 800A, 65kAIC, 480V, 3% max drop
-	chillerSupply := "1000,45000,500"
+	RegisterNode(cross(cur), "ROOT_SLAB", "Roof Transfer Slab", taintmath.DisciplineStructural, "IFC-SLAB-01", structPE, steelSub, sampleDig, "", "350,1200,200,40")
+	RegisterNode(cross(cur), "MAIN_SWG", "Main 480V Switchgear", taintmath.DisciplineElectrical, "IFC-SWG-01", mepPE, hvacSub, sampleDig, "", "800,65,480,300")
+	RegisterNode(cross(cur), "ROOF_CHILLER", "Penthouse Chiller #1", taintmath.DisciplineMEP, "IFC-CH-01", mepPE, hvacSub, sampleDigB, "ipfs://sealed-chiller", "1000,45000,500")
 
-	RegisterNode(cross(cur), "ROOT_SLAB", "Roof Transfer Slab", taintmath.DisciplineStructural, "IFC-SLAB-01", structPE, steelSub, sampleDig, "", slabSupply)
-	RegisterNode(cross(cur), "MAIN_SWG", "Main 480V Switchgear", taintmath.DisciplineElectrical, "IFC-SWG-01", mepPE, hvacSub, sampleDig, "", swgSupply)
-	RegisterNode(cross(cur), "ROOF_CHILLER", "Penthouse Chiller #1", taintmath.DisciplineMEP, "IFC-CH-01", mepPE, hvacSub, sampleDigB, "ipfs://sealed-chiller", chillerSupply)
-
-	// Chiller bears structurally on ROOT_SLAB and draws electrical feed from MAIN_SWG.
 	AddDependency(cross(cur), "ROOF_CHILLER", "ROOT_SLAB", taintmath.DisciplineStructural, "", "240,300,35,15000")
 	AddDependency(cross(cur), "ROOF_CHILLER", "MAIN_SWG", taintmath.DisciplineElectrical, "", "300,40,480,200")
 
-	// Approve both root nodes as their LeadPEs.
 	testing.SetRealm(testing.NewUserRealm(structPE))
 	uassert.Equal(t, StatusApproved, ApproveRootNode(cross(cur), "ROOT_SLAB"))
 	testing.SetRealm(testing.NewUserRealm(mepPE))
 	uassert.Equal(t, StatusApproved, ApproveRootNode(cross(cur), "MAIN_SWG"))
 
-	// Verify Chiller as HVAC subcontractor.
 	testing.SetRealm(testing.NewUserRealm(hvacSub))
 	uassert.Equal(t, StatusApproved, VerifyAndAdvance(cross(cur), "ROOF_CHILLER", false, true))
 
-	// Check cumulative consumption persisted on both parents.
-	slabNode := nodes.Get("ROOT_SLAB").(*WorkNode)
-	swgNode := nodes.Get("MAIN_SWG").(*WorkNode)
-	uassert.Equal(t, int64(360), slabNode.CumulativePrimary) // 240 * 1.5 = 360kN
-	uassert.Equal(t, int64(375), swgNode.CumulativePrimary)  // 300 * 1.25 = 375A
+	uassert.Equal(t, int64(360), nodes.Get("ROOT_SLAB").(*WorkNode).CumulativePrimary)
+	uassert.Equal(t, int64(375), nodes.Get("MAIN_SWG").(*WorkNode).CumulativePrimary)
 
-	// Re-verifying the same node must be 100% idempotent (no double-counting).
+	// Re-verifying must be idempotent.
 	uassert.Equal(t, StatusApproved, VerifyAndAdvance(cross(cur), "ROOF_CHILLER", false, true))
 	uassert.Equal(t, int64(360), nodes.Get("ROOT_SLAB").(*WorkNode).CumulativePrimary)
 
-	// Upstream O(1) addendum reduces slab thickness from 350mm to 280mm (violates MinSlabMM = 300).
+	// Upstream O(1) addendum reduces slab thickness from 350mm to 280mm.
 	testing.SetRealm(testing.NewUserRealm(structPE))
 	newEpoch := PublishUpstreamAddendum(cross(cur), "ROOT_SLAB", sampleDigC, "", "280,1200,200,40")
 	uassert.Equal(t, uint64(2), newEpoch)
 	uassert.Equal(t, StatusApproved, ApproveRootNode(cross(cur), "ROOT_SLAB"))
 
-	// Downstream VerifyAndAdvance catches stale epoch and opens Change Order Hold dossier.
 	testing.SetRealm(testing.NewUserRealm(hvacSub))
 	status := VerifyAndAdvance(cross(cur), "ROOF_CHILLER", false, true)
 	uassert.Equal(t, StatusChangeOrderHold, status)
@@ -86,13 +75,31 @@ func TestEndToEndMultiTradeLazyInvalidationAndVerification(cur realm, t *testing
 	uassert.True(t, strings.Contains(chiller.HoldReason, "STALE_ANCESTOR:ROOT_SLAB@epoch=2"))
 	uassert.Equal(t, uint64(1), chiller.ActiveDossierID)
 
-	// PE acknowledges epoch 2; physical violation against 280mm slab triggers quantified dossier #2.
 	testing.SetRealm(testing.NewUserRealm(mepPE))
 	status2 := VerifyAndAdvance(cross(cur), "ROOF_CHILLER", true, true)
 	uassert.Equal(t, StatusChangeOrderHold, status2)
 	d2 := dossiers.Get(taintcodec.PadUint64(2)).(*HoldDossier)
 	uassert.Equal(t, "PHYSICAL_VIOLATION:ROOF_CHILLER->ROOT_SLAB:SLAB_THICKNESS_UNDER_MINIMUM", d2.ReasonCode)
 	uassert.Equal(t, int64(-20), d2.Margin)
+}
+
+func TestRemoveDependencyReleasesCumulativeLoad(cur realm, t *testing.T) {
+	resetRealmState(coordAddr)
+	testing.SetRealm(testing.NewUserRealm(coordAddr))
+
+	RegisterNode(cross(cur), "SLAB", "Slab", taintmath.DisciplineStructural, "G1", structPE, steelSub, sampleDig, "", "350,1200,200,40")
+	RegisterNode(cross(cur), "BEAM", "Beam", taintmath.DisciplineStructural, "G2", structPE, steelSub, sampleDig, "", "350,1200,200,40")
+	AddDependency(cross(cur), "BEAM", "SLAB", taintmath.DisciplineStructural, "", "200,300,35,15000")
+
+	testing.SetRealm(testing.NewUserRealm(structPE))
+	ApproveRootNode(cross(cur), "SLAB")
+	uassert.Equal(t, StatusApproved, VerifyAndAdvance(cross(cur), "BEAM", false, true))
+	uassert.Equal(t, int64(300), nodes.Get("SLAB").(*WorkNode).CumulativePrimary)
+
+	RemoveDependency(cross(cur), "BEAM", "SLAB")
+	uassert.Equal(t, int64(0), nodes.Get("SLAB").(*WorkNode).CumulativePrimary)
+	uassert.Equal(t, StatusDraft, nodes.Get("BEAM").(*WorkNode).Status)
+	uassert.Equal(t, 0, len(nodes.Get("BEAM").(*WorkNode).Parents))
 }
 
 func TestScavengeIndexedGraceAndRenderPagination(cur realm, t *testing.T) {
@@ -103,14 +110,10 @@ func TestScavengeIndexedGraceAndRenderPagination(cur realm, t *testing.T) {
 	testing.SetRealm(testing.NewUserRealm(structPE))
 	PublishUpstreamAddendum(cross(cur), "N1", sampleDigB, "", "420,1500,200,40")
 
-	// Mark seq 1 resolved while leaving seq 2 unresolved; indexed scavenge skips unresolved seq 2 cleanly.
 	MarkHistoryResolved(cross(cur), 1)
 	uassert.Equal(t, 1, resolvedQueue.Size())
-
-	// Before grace period elapses, 0 records are scavenged.
 	uassert.Equal(t, 0, ScavengeResolvedHistory(cross(cur), 10))
 
-	// Advance recorded height offset directly in unit test to simulate ScavengeGraceBlocks passing.
 	rec1 := historyLog.Get(taintcodec.PadUint64(1)).(*HistoryRecord)
 	rec1.Height = currentHeight() - ScavengeGraceBlocks - 1
 	historyLog.Set(taintcodec.PadUint64(1), rec1)
