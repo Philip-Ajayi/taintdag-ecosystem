@@ -19,10 +19,29 @@ func assertCurrent(cur realm) {
 func requireCoordinator(cur realm) address {
 	assertCurrent(cur)
 	caller := cur.Previous().Address()
-	if caller != coordinator {
+	if !coordinator.IsValid() || caller != coordinator {
 		panic("taintdag: caller is not project coordinator")
 	}
 	return caller
+}
+
+// BootstrapCoordinator initializes the project coordinator once when init(cur realm) had no
+// deployer address (such as when taintdag is imported under `gno test`). On-chain deployments
+// always populate coordinator in init(cur realm), so this permanently aborts on-chain.
+func BootstrapCoordinator(cur realm) {
+	assertCurrent(cur)
+	if coordinator.IsValid() {
+		panic("taintdag: coordinator already initialized")
+	}
+	if !cur.Previous().IsUserCall() {
+		panic("taintdag: bootstrap requires direct user caller")
+	}
+	caller := cur.Previous().Address()
+	if !caller.IsValid() {
+		panic("taintdag: invalid bootstrap coordinator address")
+	}
+	coordinator = caller
+	chain.Emit(EventCoordinatorTransferred, "from", "", "to", coordinator.String())
 }
 
 // ProposeCoordinator starts a two-step governance handoff so mistyped addresses cannot brick the project.

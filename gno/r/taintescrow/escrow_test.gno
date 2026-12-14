@@ -29,7 +29,10 @@ func resetEscrowState() {
 }
 
 func setupDagWithNodes(cur realm) {
-	if taintdag.Coordinator() != ownerAddr {
+	if !taintdag.Coordinator().IsValid() {
+		testing.SetRealm(testing.NewUserRealm(ownerAddr))
+		taintdag.BootstrapCoordinator(cross(cur))
+	} else if taintdag.Coordinator() != ownerAddr {
 		testing.SetRealm(testing.NewUserRealm(taintdag.Coordinator()))
 		taintdag.ProposeCoordinator(cross(cur), ownerAddr)
 		testing.SetRealm(testing.NewUserRealm(ownerAddr))
