@@ -17,4 +17,4 @@ build-cli:
 	cd cli && go build -o ../bin/taintctl ./cmd/taintctl
 
 dev-chain:
-	gnodev -root .
+	gnodev
