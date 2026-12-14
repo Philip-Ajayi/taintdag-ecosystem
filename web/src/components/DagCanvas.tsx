@@ -150,8 +150,8 @@ export function DagCanvas({ nodes, selectedId, onSelect }: DagCanvasProps) {
                   strokeWidth={e.stale ? 2.5 : 2}
                   strokeDasharray={e.stale ? "7 5" : undefined}
                   markerEnd={e.stale ? "url(#arrow-stale)" : "url(#arrow-ok)"}
-                  initial={{ pathLength: 0, opacity: 0.3 }}
-                  animate={{ pathLength: 1, opacity: 0.9 }}
+                  initial={{ opacity: 0.25 }}
+                  animate={{ opacity: 0.9 }}
                   transition={{ duration: 0.55 }}
                 />
                 <text

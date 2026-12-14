@@ -42,6 +42,8 @@ jobs:
         run: |
           cd web
           npm install --no-audit --no-fund
+          node -e 'console.log("gno-js-client:", require("./node_modules/@gnolang/gno-js-client/package.json").version, "tm2-js-client:", require("./node_modules/@gnolang/tm2-js-client/package.json").version)'
+          find node_modules/@gnolang -name "*.d.ts" -exec grep -l -E "class (Gno)?Wallet|TxFee|callMethod|transferFunds" {} + | xargs -I{} sh -c 'echo "=== {} ==="; cat "{}"'
           npx tsc --noEmit
           npm test -- --run
           npm run build
