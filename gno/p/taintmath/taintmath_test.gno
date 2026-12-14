@@ -20,7 +20,7 @@ func TestCeilMulDivRoundingAndOverflow(t *testing.T) {
 
 	// Large values near MaxInt64 / 2 where val * 15000 would overflow raw int64,
 	// yet decomposed ceil((val * 15000) / 10000) stays valid or cleanly reports overflow.
-	halfMax := math.MaxInt64 / 2
+	halfMax := int64(math.MaxInt64 / 2)
 	bigVal, okBig := CeilMulDivInt64(halfMax, 15000, 10000)
 	uassert.True(t, okBig)
 	uassert.True(t, bigVal > halfMax)

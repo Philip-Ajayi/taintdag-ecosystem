@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"io"
 	"strconv"
 	"strings"
 )
@@ -15,24 +14,29 @@ const MaxCSVParams = 16
 // fixed-point parameter vector, and optional salt. Length-prefixing every variable field with a
 // big-endian uint32 prevents boundary-shift collisions across adjacent fields.
 func ComputeParamDigest(discipline, ifcGUID string, params []int64, salt string) string {
-	h := sha256.New()
+	totalCap := 4 + len("TAINTDAG_V1") +
+		4 + len(discipline) +
+		4 + len(ifcGUID) +
+		4 + len(params)*8 +
+		4 + len(salt)
+	buf := make([]byte, 0, totalCap)
 
-	writeStringWithLen(h, "TAINTDAG_V1")
-	writeStringWithLen(h, discipline)
-	writeStringWithLen(h, ifcGUID)
+	buf = appendStringWithLen(buf, "TAINTDAG_V1")
+	buf = appendStringWithLen(buf, discipline)
+	buf = appendStringWithLen(buf, ifcGUID)
 
 	var lenBuf [8]byte
 	binary.BigEndian.PutUint32(lenBuf[:4], uint32(len(params)))
-	h.Write(lenBuf[:4])
+	buf = append(buf, lenBuf[:4]...)
 
 	for i := 0; i < len(params); i++ {
 		binary.BigEndian.PutUint64(lenBuf[:8], uint64(params[i]))
-		h.Write(lenBuf[:8])
+		buf = append(buf, lenBuf[:8]...)
 	}
 
-	writeStringWithLen(h, salt)
-	sum := h.Sum(nil)
-	return hex.EncodeToString(sum)
+	buf = appendStringWithLen(buf, salt)
+	sum := sha256.Sum256(buf)
+	return hex.EncodeToString(sum[:])
 }
 
 // VerifyParamDigest checks a 64-character hex digest against the canonical parameter commitment.
@@ -84,9 +88,9 @@ func PadUint64(v uint64) string {
 	return zeros[:20-len(s)] + s
 }
 
-func writeStringWithLen(w io.Writer, s string) {
+func appendStringWithLen(buf []byte, s string) []byte {
 	var lenBuf [4]byte
 	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(s)))
-	_, _ = w.Write(lenBuf[:])
-	_, _ = w.Write([]byte(s))
+	buf = append(buf, lenBuf[:]...)
+	return append(buf, []byte(s)...)
 }
