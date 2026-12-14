@@ -42,7 +42,6 @@ jobs:
         run: |
           cd web
           npm install --no-audit --no-fund
-"):"NO_MATCH:"+JSON.stringify(fs.readdirSync("node_modules/@gnolang/gno-js-client")));'
           npx tsc --noEmit
           npm test -- --run
           npm run build
