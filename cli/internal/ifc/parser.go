@@ -2,6 +2,7 @@ package ifc
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"regexp"
 	"sort"
@@ -21,8 +22,14 @@ type stepEntity struct {
 	Args string
 }
 
-func ParseSTEP(content string, salt string) ([]ExtractedElement, error) {
-	collapsed := collapseSTEPLines(content)
+// ParseSTEP parses an ISO 16739-1 STEP (.ifc) stream into normalized ExtractedNodes.
+func ParseSTEP(r io.Reader, salt string) ([]ExtractedNode, error) {
+	raw, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("read STEP input: %w", err)
+	}
+
+	collapsed := collapseSTEPLines(string(raw))
 	entities := make(map[string]stepEntity)
 	var entityOrder []string
 
@@ -141,10 +148,10 @@ func ParseSTEP(content string, salt string) ([]ExtractedElement, error) {
 		}
 	}
 
-	stepToNodeID := make(map[string]string)
+	stepToNode := make(map[string]ExtractedNode)
 	prelim := make([]struct {
 		stepID string
-		el     ExtractedElement
+		node   ExtractedNode
 	}, 0)
 
 	for _, id := range entityOrder {
@@ -162,45 +169,61 @@ func ParseSTEP(content string, salt string) ([]ExtractedElement, error) {
 		if name == "" {
 			name = ent.Type + "_" + strings.TrimPrefix(id, "#")
 		}
-		nodeID := sanitizeNodeID(name)
-		stepToNodeID[id] = nodeID
+		nodeID := SanitizeNodeID(name)
 		props := elemProps[id]
 		params := extractDisciplineParams(ent.Type, disc, props)
 		digest := ComputeParamDigest(disc, guid, params, salt)
 
+		node := ExtractedNode{
+			ID:           nodeID,
+			Title:        name,
+			Discipline:   disc,
+			IfcGUID:      guid,
+			IfcType:      ent.Type,
+			SupplyParams: params,
+			SupplyCSV:    FormatCSV(params),
+			ParamDigest:  digest,
+			Salt:         salt,
+		}
+		stepToNode[id] = node
 		prelim = append(prelim, struct {
 			stepID string
-			el     ExtractedElement
+			node   ExtractedNode
 		}{
 			stepID: id,
-			el: ExtractedElement{
-				NodeID:      nodeID,
-				Title:       name,
-				IfcGUID:     guid,
-				IfcType:     ent.Type,
-				Discipline:  disc,
-				Params:      params,
-				ParamsCSV:   FormatInt64CSV(params),
-				ParamDigest: digest,
-			},
+			node:   node,
 		})
 	}
 
-	var out []ExtractedElement
+	out := make([]ExtractedNode, 0, len(prelim))
 	for _, item := range prelim {
 		seenParent := make(map[string]bool)
 		for _, pStep := range childToParentStep[item.stepID] {
-			pNodeID, ok := stepToNodeID[pStep]
-			if ok && !seenParent[pNodeID] {
-				seenParent[pNodeID] = true
-				item.el.ParentIDs = append(item.el.ParentIDs, pNodeID)
+			parentNode, ok := stepToNode[pStep]
+			if !ok || seenParent[parentNode.ID] {
+				continue
 			}
+			seenParent[parentNode.ID] = true
+			edgeDisc := parentNode.Discipline
+			if edgeDisc == "" {
+				edgeDisc = item.node.Discipline
+			}
+			var demand []int64
+			if edgeDisc == DisciplineStructural && item.node.IfcType == "IFCBEAM" {
+				demand = append([]int64(nil), item.node.SupplyParams...)
+			}
+			item.node.Edges = append(item.node.Edges, ExtractedEdge{
+				ParentID:       parentNode.ID,
+				EdgeDiscipline: edgeDisc,
+				DemandParams:   demand,
+				DemandCSV:      FormatCSV(demand),
+			})
 		}
-		out = append(out, item.el)
+		out = append(out, item.node)
 	}
 
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].NodeID < out[j].NodeID
+		return out[i].ID < out[j].ID
 	})
 	if len(out) == 0 {
 		return nil, fmt.Errorf("no supported IFCSLAB/IFCBEAM/IFCCHILLER/IFCELECTRICDISTRIBUTIONBOARD elements found")
@@ -331,23 +354,4 @@ func unquoteSTEP(s string) string {
 		return ""
 	}
 	return s
-}
-
-func sanitizeNodeID(name string) string {
-	var b strings.Builder
-	for i := 0; i < len(name) && b.Len() < 64; i++ {
-		c := name[i]
-		switch {
-		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'):
-			b.WriteByte(c)
-		case c == '-' || c == '_' || c == '.':
-			b.WriteByte(c)
-		case c == ' ':
-			b.WriteByte('_')
-		}
-	}
-	if b.Len() == 0 {
-		return "NODE_UNKNOWN"
-	}
-	return strings.ToUpper(b.String())
 }
