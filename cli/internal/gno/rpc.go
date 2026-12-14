@@ -2,11 +2,14 @@ package gno
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -21,6 +24,11 @@ func NewRPCClient(endpoint string) *RPCClient {
 		Endpoint: strings.TrimRight(endpoint, "/"),
 		HTTP:     &http.Client{Timeout: 15 * time.Second},
 	}
+}
+
+// NewClient is an alias for NewRPCClient used by taintctl.
+func NewClient(endpoint string) *RPCClient {
+	return NewRPCClient(endpoint)
 }
 
 type abciResp struct {
@@ -109,6 +117,26 @@ func (c *RPCClient) QEval(expr string) (string, error) {
 	return c.ABCIQuery("vm/qeval", expr)
 }
 
+func (c *RPCClient) QueryEval(expr string) (string, error) {
+	return c.QEval(expr)
+}
+
 func (c *RPCClient) QFile(pkgFile string) (string, error) {
 	return c.ABCIQuery("vm/qfile", pkgFile)
+}
+
+func (c *RPCClient) AuditLocalFile(remotePath, localPath string) (bool, string, string, error) {
+	remoteSrc, err := c.QFile(remotePath)
+	if err != nil {
+		return false, "", "", fmt.Errorf("fetch remote %s: %w", remotePath, err)
+	}
+	localSrc, err := os.ReadFile(localPath)
+	if err != nil {
+		return false, "", "", fmt.Errorf("read local %s: %w", localPath, err)
+	}
+	rSum := sha256.Sum256([]byte(remoteSrc))
+	lSum := sha256.Sum256(localSrc)
+	rHash := hex.EncodeToString(rSum[:])
+	lHash := hex.EncodeToString(lSum[:])
+	return rHash == lHash, rHash, lHash, nil
 }
