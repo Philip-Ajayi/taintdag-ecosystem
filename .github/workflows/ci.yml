@@ -42,8 +42,7 @@ jobs:
         run: |
           cd web
           npm install --no-audit --no-fund
-          node -e 'console.log("gno-js-client:", require("./node_modules/@gnolang/gno-js-client/package.json").version, "tm2-js-client:", require("./node_modules/@gnolang/tm2-js-client/package.json").version)'
-          find node_modules/@gnolang -name "*.d.ts" -exec grep -l -E "class (Gno)?Wallet|TxFee|callMethod|transferFunds" {} + | xargs -I{} sh -c 'echo "=== {} ==="; cat "{}"'
+          node -e 'const fs=require("fs"),path=require("path"),out=[];(function w(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())w(p);else if(/\.d\.[cm]?ts$/.test(p)){const s=fs.readFileSync(p,"utf8");if(/Wallet|callMethod|TxFee/.test(s))out.push("=== "+p+" ===\n"+s);}}})("node_modules/@gnolang");console.log(out.length?out.join("\n"):"NO_MATCH:"+JSON.stringify(fs.readdirSync("node_modules/@gnolang/gno-js-client")));'
           npx tsc --noEmit
           npm test -- --run
           npm run build
