@@ -99,6 +99,7 @@ export async function callWithMnemonicWallet(
     req.args,
     TransactionEndpoint.BROADCAST_TX_COMMIT,
     req.sendCoins ? parseCoinsMap(req.sendCoins) : undefined,
+    undefined,
     {
       gas_fee: "100000ugnot",
       gas_wanted: 4000000n,
@@ -126,7 +127,7 @@ export async function transferFromMnemonicWallet(
   const wallet = await GnoWallet.fromMnemonic(session.mnemonic);
   wallet.connect(provider);
 
-  const rawResp = await wallet.transfer(
+  const rawResp = await wallet.transferFunds(
     recipientAddress,
     new Map([["ugnot", amountUgnot]]),
     TransactionEndpoint.BROADCAST_TX_COMMIT,
