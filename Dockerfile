@@ -1,4 +1,4 @@
-FROM golang:1.22-bookworm
+FROM public.ecr.aws/docker/library/golang:1.22-bookworm
 
 # 1. Install system utilities and Node.js 20
 RUN apt-get update && apt-get install -y --no-install-recommends \
