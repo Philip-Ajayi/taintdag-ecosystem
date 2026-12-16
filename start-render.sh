@@ -2,7 +2,8 @@
 set -eo pipefail
 
 export GNOROOT="${GNOROOT:-/opt/gno}"
-export PATH="/root/.gno/bin:${PATH}"
+export PATH="/go/bin:/root/.gno/bin:${PATH}"
+export NODE_OPTIONS="--max-old-space-size=256"
 
 PORT="${PORT:-3000}"
 RPC_URL="http://127.0.0.1:26657"
@@ -36,7 +37,8 @@ if ! gnokey list 2>/dev/null | grep -q "test1"; then
 fi
 
 echo "=== [4/5] Deploying Gno realms and seeding multi-trade DAG ==="
-bash ./scripts/deploy-local.sh
+# SKIP_TESTS=1 avoids OOM on Render 512MB RAM free tier
+SKIP_TESTS=1 bash ./scripts/deploy-local.sh
 bash ./scripts/seed-local.sh
 
 echo "=== [5/5] Launching Next.js Web Studio on port ${PORT} ==="

@@ -5,9 +5,14 @@ RPC_URL="${GNO_RPC_URL:-http://127.0.0.1:26657}"
 CHAIN_ID="${GNO_CHAIN_ID:-dev}"
 KEY_NAME="${GNO_KEY_NAME:-test1}"
 NS="${GNO_NAMESPACE:-g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5}"
+SKIP_TESTS="${SKIP_TESTS:-0}"
 
-echo "Verifying all Gno tests before local deployment..."
-gno test -v ./gno/p/... ./gno/r/...
+if [ "${SKIP_TESTS}" != "1" ]; then
+  echo "Verifying all Gno tests before local deployment..."
+  gno test -v ./gno/p/... ./gno/r/...
+else
+  echo "SKIP_TESTS=1 set: Skipping boot-time test suite to preserve container memory."
+fi
 
 deploy_pkg() {
   local pkg_path="$1"
