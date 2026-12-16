@@ -1,8 +1,13 @@
 services:
-  taintdag-web:
-    build: .
+  taintdag-full:
+    build:
+      context: .
+      dockerfile: Dockerfile
     ports:
       - "3000:3000"
+      - "26657:26657"
     environment:
-      - NEXT_PUBLIC_ONYX_RPC_URL=https://rpc.onyx.testnets.gno.land:443
+      - PORT=3000
+      - GNO_RPC_URL=http://127.0.0.1:26657
+      - NEXT_PUBLIC_LOCAL_RPC_URL=http://127.0.0.1:26657
       - NEXT_PUBLIC_GNO_NAMESPACE=g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5

@@ -1,22 +1,37 @@
-FROM golang:1.22-alpine AS cli-builder
-WORKDIR /src/cli
-COPY cli/ .
-RUN go build -o /out/taintctl ./cmd/taintctl
+FROM golang:1.22-bookworm
 
-FROM node:20-alpine AS web-builder
-WORKDIR /src/web
-COPY web/package.json ./
+# 1. Install system utilities and Node.js 20
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    git \
+    bash \
+    dos2unix \
+    ca-certificates && \
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && \
+    apt-get install -y --no-install-recommends nodejs && \
+    rm -rf /var/lib/apt/lists/*
+
+# 2. Install official Gno toolchain (gno, gnokey, gnodev)
+RUN curl -fsSL https://raw.githubusercontent.com/gnolang/gno/master/misc/install.sh | bash
+ENV PATH="/root/.gno/bin:${PATH}"
+
+WORKDIR /app
+
+# 3. Copy full repository
+COPY . .
+
+# 4. Clean Windows CRLF line endings and grant execute permissions
+RUN dos2unix start-render.sh scripts/*.sh && \
+    chmod +x start-render.sh scripts/*.sh
+
+# 5. Pre-build Next.js app during image construction for sub-second container starts
+WORKDIR /app/web
 RUN npm install --no-audit --no-fund
-COPY web/ .
 RUN npm run build
 
-FROM node:20-alpine AS runner
 WORKDIR /app
-ENV NODE_ENV=production
-ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
-COPY --from=web-builder /src/web/.next/standalone ./
-COPY --from=web-builder /src/web/.next/static ./.next/static
-COPY --from=cli-builder /out/taintctl /usr/local/bin/taintctl
-EXPOSE 3000
-CMD ["sh", "-c", "HOSTNAME=0.0.0.0 exec node server.js"]
+
+# Render routes HTTP traffic to $PORT; Gno RPC runs internally on 26657
+EXPOSE 3000 26657
+
+CMD ["./start-render.sh"]
