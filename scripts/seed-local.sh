@@ -17,7 +17,7 @@ call_dag() {
   printf "\n" | gnokey maketx call \
     -pkgpath "gno.land/r/${NS}/taintdag/taintdag/v0" \
     "$@" \
-    -gas-fee 100000ugnot -gas-wanted 3000000 \
+    -gas-fee 1000000ugnot -gas-wanted 20000000 \
     -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
     -insecure-password-stdin \
     -broadcast "${KEY_NAME}"
@@ -53,7 +53,7 @@ printf "\n" | gnokey maketx call \
   -func "CreateDrawEscrow" \
   -args "ROOF_CHILLER" -args "${ARB_ADDR}" -args "2500" \
   -send "2500000ugnot" \
-  -gas-fee 100000ugnot -gas-wanted 2500000 \
+  -gas-fee 1000000ugnot -gas-wanted 20000000 \
   -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
   -insecure-password-stdin \
   -broadcast "${KEY_NAME}"
