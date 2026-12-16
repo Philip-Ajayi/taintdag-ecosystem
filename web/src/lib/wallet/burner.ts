@@ -102,7 +102,7 @@ export async function callWithMnemonicWallet(
     undefined,
     {
       gas_fee: "100000ugnot",
-      gas_wanted: 4000000n,
+      gas_wanted: 20000000n,
     }
   );
 
