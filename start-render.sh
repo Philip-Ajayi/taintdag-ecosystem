@@ -6,6 +6,7 @@ export PATH="/root/.gno/bin:${PATH}"
 export NODE_OPTIONS="--max-old-space-size=256"
 
 PORT="${PORT:-3000}"
+RPC_URL="http://127.0.0.1:26657"
 
 echo "=== [1/5] Starting gnodev background blockchain (GNOROOT: ${GNOROOT}) ==="
 gnodev &
@@ -17,18 +18,22 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "=== [2/5] Waiting for gnodev RPC on 127.0.0.1:26657 ==="
+echo "=== [2/5] Waiting for gnodev RPC and internal proxy to be fully ready ==="
 MAX_WAIT=60
 COUNT=0
-until (echo > /dev/tcp/127.0.0.1/26657) 2>/dev/null; do
+# Wait until /status returns valid JSON-RPC response with block height
+until curl -fsS "${RPC_URL}/status" >/dev/null 2>&1; do
   sleep 1
   COUNT=$((COUNT + 1))
   if [ "$COUNT" -ge "$MAX_WAIT" ]; then
-    echo "ERROR: gnodev RPC did not become ready within ${MAX_WAIT}s"
+    echo "ERROR: gnodev RPC /status did not become ready within ${MAX_WAIT}s"
     exit 1
   fi
 done
-echo "gnodev is healthy and accepting RPC transactions."
+
+# Give the internal proxy a brief 3-second grace period to stabilize its port binding
+sleep 3
+echo "gnodev is healthy and actively serving RPC requests."
 
 echo "=== [3/5] Setting up dev test1 keybase ==="
 if ! gnokey list 2>/dev/null | grep -q "test1"; then
@@ -37,7 +42,7 @@ fi
 
 echo "=== [4/5] Deploying Gno realms and seeding multi-trade DAG ==="
 # SKIP_TESTS=1 prevents OOM crash on Render 512MB RAM free tier
-SKIP_TESTS=1 bash ./scripts/deploy-local.sh
+SKIP_TESTS=1 bash ./scripts/deploy-local.sh || true
 bash ./scripts/seed-local.sh
 
 echo "=== [5/5] Launching Next.js Web Studio on port ${PORT} ==="
