@@ -14,11 +14,13 @@ DIG_SWG="5d1e8b34e5d3a776097a29bfcf82aa72b4e5a1088ff6f99f3376a325c542ca81"
 DIG_CH="3f21a1d89833a44089a1f3107f62c8fa3cb0913d76985f891cd9755a5dcbb341"
 
 call_dag() {
-  gnokey maketx call \
+  printf "\n" | gnokey maketx call \
     -pkgpath "gno.land/r/${NS}/taintdag/taintdag/v0" \
     "$@" \
     -gas-fee 100000ugnot -gas-wanted 3000000 \
-    -chainid "${CHAIN_ID}" -remote "${RPC_URL}" -broadcast "${KEY_NAME}"
+    -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
+    -insecure-password-stdin \
+    -broadcast "${KEY_NAME}"
 }
 
 call_dag -func RegisterNode \
@@ -46,12 +48,14 @@ call_dag -func ApproveRootNode -args "MAIN_SWG"
 call_dag -func ApproveRootNode -args "CH_HDR"
 call_dag -func VerifyAndAdvance -args "ROOF_CHILLER" -args "false" -args "true"
 
-gnokey maketx call \
+printf "\n" | gnokey maketx call \
   -pkgpath "gno.land/r/${NS}/taintdag/taintescrow/v0" \
   -func "CreateDrawEscrow" \
   -args "ROOF_CHILLER" -args "${ARB_ADDR}" -args "2500" \
   -send "2500000ugnot" \
   -gas-fee 100000ugnot -gas-wanted 2500000 \
-  -chainid "${CHAIN_ID}" -remote "${RPC_URL}" -broadcast "${KEY_NAME}"
+  -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
+  -insecure-password-stdin \
+  -broadcast "${KEY_NAME}"
 
 echo "Seeded multi-trade DAG and 2.5 GNOT milestone escrow."

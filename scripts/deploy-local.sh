@@ -18,7 +18,7 @@ deploy_pkg() {
   local pkg_path="$1"
   local pkg_dir="$2"
   echo "Deploying ${pkg_path} from ${pkg_dir}..."
-  gnokey maketx addpkg \
+  printf "\n" | gnokey maketx addpkg \
     -pkgpath "${pkg_path}" \
     -pkgdir "${pkg_dir}" \
     -gas-fee 1000000ugnot \
@@ -26,6 +26,7 @@ deploy_pkg() {
     -max-deposit 10000000ugnot \
     -chainid "${CHAIN_ID}" \
     -remote "${RPC_URL}" \
+    -insecure-password-stdin \
     -broadcast \
     "${KEY_NAME}"
 }
@@ -37,20 +38,24 @@ deploy_pkg "gno.land/r/${NS}/taintdag/taintescrow/v0" "./gno/r/taintescrow"
 deploy_pkg "gno.land/r/${NS}/taintdag/adapters/structural/v0" "./gno/r/adapters/structural"
 deploy_pkg "gno.land/r/${NS}/taintdag/adapters/mep/v0" "./gno/r/adapters/mep"
 
-gnokey maketx call \
+printf "\n" | gnokey maketx call \
   -pkgpath "gno.land/r/${NS}/taintdag/taintdag/v0" \
   -func "SetAdapterAuthorized" \
   -args "gno.land/r/${NS}/taintdag/adapters/structural/v0" \
   -args "true" \
   -gas-fee 100000ugnot -gas-wanted 2000000 \
-  -chainid "${CHAIN_ID}" -remote "${RPC_URL}" -broadcast "${KEY_NAME}"
+  -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
+  -insecure-password-stdin \
+  -broadcast "${KEY_NAME}"
 
-gnokey maketx call \
+printf "\n" | gnokey maketx call \
   -pkgpath "gno.land/r/${NS}/taintdag/taintdag/v0" \
   -func "SetAdapterAuthorized" \
   -args "gno.land/r/${NS}/taintdag/adapters/mep/v0" \
   -args "true" \
   -gas-fee 100000ugnot -gas-wanted 2000000 \
-  -chainid "${CHAIN_ID}" -remote "${RPC_URL}" -broadcast "${KEY_NAME}"
+  -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
+  -insecure-password-stdin \
+  -broadcast "${KEY_NAME}"
 
 echo "Local deployment and adapter registration complete."
