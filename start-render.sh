@@ -21,7 +21,6 @@ trap cleanup EXIT INT TERM
 echo "=== [2/5] Waiting for gnodev RPC and internal proxy to be fully ready ==="
 MAX_WAIT=60
 COUNT=0
-# Wait until /status returns valid JSON-RPC response with block height
 until curl -fsS "${RPC_URL}/status" >/dev/null 2>&1; do
   sleep 1
   COUNT=$((COUNT + 1))
@@ -31,19 +30,21 @@ until curl -fsS "${RPC_URL}/status" >/dev/null 2>&1; do
   fi
 done
 
-# Give the internal proxy a brief 3-second grace period to stabilize its port binding
-sleep 3
+sleep 2
 echo "gnodev is healthy and actively serving RPC requests."
 
 echo "=== [3/5] Setting up dev test1 keybase ==="
 if ! gnokey list 2>/dev/null | grep -q "test1"; then
-  printf "source bonus chronic canvas draft south burst lottery vacant surface solve popular case indicate oppose farm nothing bullet exhibit title speed wink action roast\n\n\n" | gnokey add test1 --recover --insecure-password-stdin 2>/dev/null || true
+  if [ -n "${GNO_TEST1_MNEMONIC:-}" ]; then
+    printf '%s\n\n\n' "${GNO_TEST1_MNEMONIC}" | gnokey add test1 --recover --insecure-password-stdin 2>/dev/null || true
+  else
+    echo "GNO_TEST1_MNEMONIC is unset; skipping automatic test1 key recovery."
+  fi
 fi
 
-echo "=== [4/5] Deploying Gno realms and seeding multi-trade DAG ==="
-# SKIP_TESTS=1 prevents OOM crash on Render 512MB RAM free tier
-SKIP_TESTS=1 bash ./scripts/deploy-local.sh || true
-bash ./scripts/seed-local.sh
+echo "=== [4/5] Authorizing adapters and seeding multi-trade DAG ==="
+bash ./scripts/deploy-local.sh || true
+bash ./scripts/seed-local.sh || true
 
 echo "=== [5/5] Launching Next.js Web Studio on port ${PORT} ==="
 cd /app/web

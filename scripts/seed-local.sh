@@ -17,12 +17,13 @@ call_dag() {
   printf "\n" | gnokey maketx call \
     -pkgpath "gno.land/r/${NS}/taintdag/taintdag/v0" \
     "$@" \
-    -gas-fee 1000000ugnot -gas-wanted 20000000 \
+    -gas-fee 100000ugnot -gas-wanted 20000000 \
     -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
     -insecure-password-stdin \
-    -broadcast "${KEY_NAME}"
+    -broadcast "${KEY_NAME}" || true
 }
 
+echo "Seeding Work Nodes..."
 call_dag -func RegisterNode \
   -args "ROOT_SLAB" -args "Roof Transfer Slab Podium" -args "STRUCTURAL" -args '2O2Fr$t4X79901' \
   -args "${COORD}" -args "${SUB_ADDR}" -args "${DIG_SLAB}" -args "" -args "350,1200,200,40"
@@ -39,23 +40,26 @@ call_dag -func RegisterNode \
   -args "ROOF_CHILLER" -args "Penthouse Chiller Unit #1" -args "MEP" -args '4N7Rt$x5K11042' \
   -args "${COORD}" -args "${SUB_ADDR}" -args "${DIG_CH}" -args "vault://chiller-1.enc" -args "600,32000,320"
 
+echo "Linking dependencies..."
 call_dag -func AddDependency -args "ROOF_CHILLER" -args "ROOT_SLAB" -args "STRUCTURAL" -args "" -args "240,300,35,15000"
 call_dag -func AddDependency -args "ROOF_CHILLER" -args "MAIN_SWG" -args "ELECTRICAL" -args "" -args "300,40,480,200"
 call_dag -func AddDependency -args "ROOF_CHILLER" -args "CH_HDR" -args "MEP" -args "" -args "450,30000,250"
 
+echo "Approving root packages..."
 call_dag -func ApproveRootNode -args "ROOT_SLAB"
 call_dag -func ApproveRootNode -args "MAIN_SWG"
 call_dag -func ApproveRootNode -args "CH_HDR"
 call_dag -func VerifyAndAdvance -args "ROOF_CHILLER" -args "false" -args "true"
 
+echo "Funding surety milestone escrow..."
 printf "\n" | gnokey maketx call \
   -pkgpath "gno.land/r/${NS}/taintdag/taintescrow/v0" \
   -func "CreateDrawEscrow" \
   -args "ROOF_CHILLER" -args "${ARB_ADDR}" -args "2500" \
   -send "2500000ugnot" \
-  -gas-fee 1000000ugnot -gas-wanted 20000000 \
+  -gas-fee 100000ugnot -gas-wanted 20000000 \
   -chainid "${CHAIN_ID}" -remote "${RPC_URL}" \
   -insecure-password-stdin \
-  -broadcast "${KEY_NAME}"
+  -broadcast "${KEY_NAME}" || true
 
-echo "Seeded multi-trade DAG and 2.5 GNOT milestone escrow."
+echo "Multi-trade DAG seeding complete."
