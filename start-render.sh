@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
+export GNOROOT="${GNOROOT:-/opt/gno}"
+export PATH="/root/.gno/bin:${PATH}"
+
 PORT="${PORT:-3000}"
 RPC_URL="http://127.0.0.1:26657"
 
-echo "=== [1/5] Starting gnodev background blockchain ==="
+echo "=== [1/5] Starting gnodev background blockchain (GNOROOT: ${GNOROOT}) ==="
 gnodev &
 GNODEV_PID=$!
 

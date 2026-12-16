@@ -51,8 +51,6 @@ jobs:
     needs: [gno-realms-and-packages, host-cli, web-frontend]
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
       - name: Build All-in-One Docker Image
         run: docker build -t taintdag:ci .
       - name: Test Container Startup & Healthcheck
@@ -87,5 +85,5 @@ jobs:
             echo "Triggering Render auto-deployment..."
             curl -fsS -X POST "${HOOK_URL}"
           else
-            echo "RENDER_DEPLOY_HOOK_URL secret not set. Skipping webhook trigger (Render native Git integration will deploy automatically if connected)."
+            echo "RENDER_DEPLOY_HOOK_URL secret not set. Skipping webhook trigger."
           fi

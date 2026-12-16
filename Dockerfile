@@ -11,8 +11,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-get install -y --no-install-recommends nodejs && \
     rm -rf /var/lib/apt/lists/*
 
-# 2. Install official Gno toolchain (gno, gnokey, gnodev)
-RUN curl -fsSL https://raw.githubusercontent.com/gnolang/gno/master/misc/install.sh | bash
+# 2. Clone Gno standard library and install Gno toolchain
+RUN git clone --depth 1 https://github.com/gnolang/gno.git /opt/gno && \
+    curl -fsSL https://raw.githubusercontent.com/gnolang/gno/master/misc/install.sh | bash
+
+ENV GNOROOT="/opt/gno"
 ENV PATH="/root/.gno/bin:${PATH}"
 
 WORKDIR /app
@@ -24,14 +27,13 @@ COPY . .
 RUN dos2unix start-render.sh scripts/*.sh && \
     chmod +x start-render.sh scripts/*.sh
 
-# 5. Pre-build Next.js app during image construction for sub-second container starts
+# 5. Pre-build Next.js app during image construction
 WORKDIR /app/web
 RUN npm install --no-audit --no-fund
 RUN npm run build
 
 WORKDIR /app
 
-# Render routes HTTP traffic to $PORT; Gno RPC runs internally on 26657
 EXPOSE 3000 26657
 
 CMD ["./start-render.sh"]
