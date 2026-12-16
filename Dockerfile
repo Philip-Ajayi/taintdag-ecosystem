@@ -11,15 +11,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     apt-get install -y --no-install-recommends nodejs && \
     rm -rf /var/lib/apt/lists/*
 
-# 2. Clone Gno and compile binaries from source (bypasses GitHub release rate limits)
+# 2. Clone Gno standard library and install pre-compiled Gno binaries
 RUN git clone --depth 1 https://github.com/gnolang/gno.git /opt/gno && \
-    cd /opt/gno && \
-    go install ./gnovm/cmd/gno && \
-    go install ./gno.land/cmd/gnokey && \
-    (cd gnodev && go install ./cmd/gnodev || cd ../contribs/gnodev && go install . || go install ./gnodev)
+    curl -fsSL https://raw.githubusercontent.com/gnolang/gno/master/misc/install.sh | bash
 
 ENV GNOROOT="/opt/gno"
-ENV PATH="/go/bin:${PATH}"
+ENV PATH="/root/.gno/bin:${PATH}"
 
 WORKDIR /app
 

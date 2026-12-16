@@ -2,11 +2,10 @@
 set -eo pipefail
 
 export GNOROOT="${GNOROOT:-/opt/gno}"
-export PATH="/go/bin:/root/.gno/bin:${PATH}"
+export PATH="/root/.gno/bin:${PATH}"
 export NODE_OPTIONS="--max-old-space-size=256"
 
 PORT="${PORT:-3000}"
-RPC_URL="http://127.0.0.1:26657"
 
 echo "=== [1/5] Starting gnodev background blockchain (GNOROOT: ${GNOROOT}) ==="
 gnodev &
@@ -37,7 +36,7 @@ if ! gnokey list 2>/dev/null | grep -q "test1"; then
 fi
 
 echo "=== [4/5] Deploying Gno realms and seeding multi-trade DAG ==="
-# SKIP_TESTS=1 avoids OOM on Render 512MB RAM free tier
+# SKIP_TESTS=1 prevents OOM crash on Render 512MB RAM free tier
 SKIP_TESTS=1 bash ./scripts/deploy-local.sh
 bash ./scripts/seed-local.sh
 

@@ -11,7 +11,7 @@ if [ "${SKIP_TESTS}" != "1" ]; then
   echo "Verifying all Gno tests before local deployment..."
   gno test -v ./gno/p/... ./gno/r/...
 else
-  echo "SKIP_TESTS=1 set: Skipping boot-time test suite to preserve container memory."
+  echo "SKIP_TESTS=1: Skipping test suite to conserve memory."
 fi
 
 deploy_pkg() {
